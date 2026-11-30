@@ -1,8 +1,21 @@
-# PDF Notes v4.0 (iPad 3 / iOS 9.3.6 Edition)
+# PDF Notes v4.0.1 (iPad 3 / iOS 9.3.6 Edition)
 
 Lightweight, native Objective-C PDF reader, handwritten annotator, and notebook app engineered specifically for **iPad 3 (`armv7` 32-bit, A5X SoC, 2048×1536 Retina display, 1 GB RAM) running iOS 9.0–9.3.6**.
 
 In the library, swipe left on a PDF or notebook and tap **Favorite**, or long-press it and choose **Add to Favorites**. Tap **Favorites** at the library root to search and sort starred documents from all folders; tap **All Items** to return. Renaming or moving a document in the app keeps its star. Duplicates start unstarred.
+
+## Updating with 3uTools without losing your PDFs
+
+**Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.
+
+1. **On v4.0, no update is needed to back up.** Return to the library so edits are saved. Connect and unlock the iPad, then use 3uTools’ app file sharing (or iTunes File Sharing) to open **PDF Notes → Documents**. Copy **all its contents** to a new folder on your PC, including nested folders and `Annotations`. The PDFs alone do not contain your editable handwriting, notes or bookmarks.
+2. **Check the copy before installing.** Compare the folder contents and file sizes, open a few PDFs on the PC, and check that the annotation files are present if you marked up documents. Keep this copy until you have checked the updated library.
+3. **Update over the installed app.** Use the same app identity (`com.pdfnotes.ios9`) and compatible signing. If 3uTools offers only uninstall/reinstall, asks to delete data, or reports a signing conflict, cancel rather than removing your only copy.
+4. **If the library is empty**, first turn off Favorites and clear any search. Check Documents over USB. If the files are gone, close PDF Notes and copy the backed-up **contents** into its new Documents folder, not into `Documents/Documents`. Preserve names, subfolders and `Annotations`. If anything is already there, copy it to the PC separately first and resolve conflicts rather than replacing newer work. Reopen PDF Notes and check a marked-up PDF.
+
+**On v4.0.1 or later**, you can also choose **Library → + → Back Up Library… → Share Library ZIP…**. Save the ZIP to a trusted destination outside PDF Notes, then open it on your computer and check it as above. For recovery, extract it and follow step 4. The ZIP and USB methods cover Documents, not preferences such as Favorites or every reading position.
+
+**Already lost the library?** Keep any older backups untouched. Check for a previous Documents export, a computer/device backup from before the update that includes PDF Notes data, or original PDFs in mail or cloud storage. Originals alone won’t recover app annotations. Without a surviving copy, PDF Notes cannot recover a deleted container.
 
 ## Reader navigation
 
@@ -33,5 +46,5 @@ Output IPA: `PDFNotes.ipa` in the repository root.
 
 ## Backward Compatibility
 
-- Bundle Identifier: `com.pdfnotes.ios9` (upgrades cleanly over v2.5 in place).
+- Bundle Identifier: `com.pdfnotes.ios9` (unchanged for in-place upgrades).
 - Existing `Documents/Annotations/*.plist` (`v1` flat arrays and `v2` page maps) and `Library/Caches/PDFNotesTrims/*.plist` caches load seamlessly without losing a single stroke.

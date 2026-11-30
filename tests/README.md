@@ -4,6 +4,7 @@ From the repository root:
 
 ```sh
 ./tests/run.sh                     # Library favorites, names and annotation files (system GNUstep)
+./tests/run_library_backup.sh       # Library ZIP round trip (macOS or GNUstep)
 python3 tests/run_stroke_undo.py    # Stroke undo (system GNUstep)
 ./tests/run_ink_render.sh          # Ink render scheduling (system GNUstep)
 ./tests/run_live_geometry.sh       # Live pen/marker geometry (system GNUstep)
@@ -12,7 +13,12 @@ python3 tests/run_stroke_undo.py    # Stroke undo (system GNUstep)
 ./tests/run_persistence.sh          # Annotation autosave, lifecycle and retry (libobjc2/ARC GNUstep)
 ```
 
-All tests use clang and GNUstep Foundation; none requires an iOS SDK or tests
+The backup runner uses the real Foundation ZIP snapshot on macOS and a temporary
+ZIP fixture in its place on Linux. It checks that export leaves the original
+library untouched and the archive restores same-named root/nested PDFs and their sidecar.
+It does not test the iOS share sheet or 3uTools.
+
+The Linux tests use clang and GNUstep Foundation; none requires an iOS SDK or tests
 rendering or UIKit behavior. The two GNUstep installations remain separate
 because Ubuntu's stock GCC runtime cannot compile the app's ARC/weak references.
 
