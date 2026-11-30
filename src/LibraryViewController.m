@@ -5,6 +5,7 @@
 #import "PDFIcons.h"
 #import "LibraryNames.h"
 #import "LibraryFiles.h"
+#import "LibraryBackup.h"
 #import "LibraryFavorites.h"
 #import "LibraryListing.h"
 #import "AnnotationFiles.h"
@@ -395,6 +396,9 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [ac addAction:[UIAlertAction actionWithTitle:@"How to Import PDFs…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf showImportHelpAlert];
     }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Back Up Library…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf showBackupOptions:sender];
+    }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
     ac.popoverPresentationController.barButtonItem = sender;
@@ -482,6 +486,64 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                                                          preferredStyle:UIAlertControllerStyleAlert];
     [ac addAction:[UIAlertAction actionWithTitle:@"Got It" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:ac animated:YES completion:nil];
+}
+
+- (void)showBackupOptions:(UIBarButtonItem *)sender {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Back Up Before Updating"
+        message:@"Before using 3uTools, copy everything in PDF Notes’ Documents to your computer over USB, including the Annotations folder. Or share a library ZIP to a trusted destination off the iPad.\n\nCheck your copy before updating. If Documents is lost, unpack the backup and copy its contents back with the same names and folders."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Share Library ZIP…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [self shareLibraryBackup:sender];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)shareLibraryBackup:(UIBarButtonItem *)sender {
+    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    __block BOOL cancelled = NO;
+    UIAlertController *progress = [UIAlertController alertControllerWithTitle:@"Preparing Library ZIP…"
+        message:@"Keep PDF Notes open until you have shared the ZIP." preferredStyle:UIAlertControllerStyleAlert];
+    [progress addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        cancelled = YES;
+        [coordinator cancel];
+    }]];
+    [self presentViewController:progress animated:YES completion:^{
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            NSError *error = nil;
+            NSURL *zip = PDFCreateLibraryBackup([AnnotationStore documentsDirectory], coordinator, &error);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (cancelled || self.presentedViewController != progress || progress.isBeingDismissed) {
+                    if (zip) [[NSFileManager defaultManager] removeItemAtURL:zip error:NULL];
+                    return;
+                }
+                [progress dismissViewControllerAnimated:YES completion:^{
+                    [self presentLibraryBackup:zip error:error sender:sender];
+                }];
+            });
+        });
+    }];
+}
+
+- (void)presentLibraryBackup:(NSURL *)zip error:(NSError *)error sender:(UIBarButtonItem *)sender {
+    if (self.navigationController.topViewController != self || self.presentedViewController) {
+        if (zip) [[NSFileManager defaultManager] removeItemAtURL:zip error:NULL];
+        return;
+    }
+    if (!zip) {
+        NSString *message = [NSString stringWithFormat:@"%@\n\nYou can still copy Documents to your computer over USB.", error.localizedDescription];
+        UIAlertController *failed = [UIAlertController alertControllerWithTitle:@"No Backup Created"
+            message:message preferredStyle:UIAlertControllerStyleAlert];
+        [failed addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:failed animated:YES completion:nil];
+        return;
+    }
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[zip] applicationActivities:nil];
+    share.popoverPresentationController.barButtonItem = sender;
+    share.completionWithItemsHandler = ^(NSString *activity, BOOL completed, NSArray *items, NSError *shareError) {
+        [[NSFileManager defaultManager] removeItemAtURL:zip error:NULL];
+    };
+    [self presentViewController:share animated:YES completion:nil];
 }
 
 - (NSString *)sanitizeFilename:(NSString *)input {
