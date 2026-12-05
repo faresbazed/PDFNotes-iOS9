@@ -158,7 +158,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     UIProgressView *_progressBar;
     UIButton *_overlayActionBtn;
 
-    PDFCancelToken *_trimCancelToken;
+    PDFCancelToken *_preparationToken;
     PDFCancelToken *_openToken;
     PDFCancelToken *_exportCancelToken;
 }
@@ -182,7 +182,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _isClosing = YES;
     [_openToken cancel];
     [_hideTimer invalidate];
-    [_trimCancelToken cancel];
+    [_preparationToken cancel];
     [_searchToken cancel];
     [_exportCancelToken cancel];
 }
@@ -384,7 +384,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         _isClosing = YES;
         [_openToken cancel];
         _openToken = nil;
-        [_trimCancelToken cancel];
+        [_preparationToken cancel];
         [_searchToken cancel];
         [_exportCancelToken cancel];
         [self.navigationController setNavigationBarHidden:NO animated:animated];
@@ -477,41 +477,42 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 }
 
 - (void)beginPreparingDocument {
-    if (!_autoTrim || [_doc hasCachedTrims]) {
-        _loadingOverlay.hidden = YES;
-        [self finishBuildingDocument];
-        return;
-    }
-
+    BOOL needsTrim = _autoTrim && ![_doc hasCachedTrims];
     _loadingOverlay.hidden = NO;
     [_spinner startAnimating];
-    _progressBar.hidden = NO;
+    _progressBar.hidden = !needsTrim;
     _progressBar.progress = 0.0f;
     _overlayActionBtn.hidden = YES;
-    _loadingLabel.text = [NSString stringWithFormat:@"Optimizing margins (0 / %ld)…", (long)_doc.pageCount];
+    _loadingLabel.text = needsTrim ? [NSString stringWithFormat:@"Optimizing margins (0 / %ld)…", (long)_doc.pageCount]
+                                   : @"Preparing page layout…";
 
-    [_trimCancelToken cancel];
+    [_preparationToken cancel];
     PDFCancelToken *token = [[PDFCancelToken alloc] init];
-    _trimCancelToken = token;
+    _preparationToken = token;
     PDFDoc *doc = _doc;
     NSInteger total = doc.pageCount;
 
     __weak typeof(self) weakSelf = self;
     dispatch_async([PDFDoc renderQueue], ^{
-        [doc prepareTrimsWithCancelToken:token progress:^(float progress) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                __strong typeof(self) sSelf = weakSelf;
-                if (!sSelf || sSelf->_isClosing || token.isCancelled) return;
-                sSelf->_progressBar.progress = progress;
-                NSInteger done = (NSInteger)roundf(progress * (float)total);
-                sSelf->_loadingLabel.text = [NSString stringWithFormat:@"Optimizing margins (%ld / %ld)…", (long)done, (long)total];
-            });
-        }];
+        if (token.isCancelled) return;
+        if (needsTrim) {
+            [doc prepareTrimsWithCancelToken:token progress:^(float progress) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong typeof(self) sSelf = weakSelf;
+                    if (!sSelf || sSelf->_isClosing || token.isCancelled) return;
+                    sSelf->_progressBar.progress = progress;
+                    NSInteger done = (NSInteger)roundf(progress * (float)total);
+                    sSelf->_loadingLabel.text = [NSString stringWithFormat:@"Optimizing margins (%ld / %ld)…", (long)done, (long)total];
+                });
+            }];
+        }
+        [doc preparePageSizesWithCancelToken:token];
+        if (token.isCancelled) return;
 
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(self) sSelf = weakSelf;
-            if (!sSelf || sSelf->_isClosing || token.isCancelled || sSelf->_trimCancelToken != token) return;
-            sSelf->_trimCancelToken = nil;
+            if (!sSelf || sSelf->_isClosing || token.isCancelled || sSelf->_preparationToken != token) return;
+            sSelf->_preparationToken = nil;
             [sSelf->_spinner stopAnimating];
             sSelf->_loadingOverlay.hidden = YES;
             [sSelf finishBuildingDocument];
@@ -1525,7 +1526,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _isClosing = YES;
     [_hideTimer invalidate];
     _hideTimer = nil;
-    [_trimCancelToken cancel];
+    [_preparationToken cancel];
     [_searchToken cancel];
     [_exportCancelToken cancel];
     [self.navigationController popViewControllerAnimated:YES];

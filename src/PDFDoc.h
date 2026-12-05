@@ -47,6 +47,7 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 - (BOOL)unlockWithPassword:(NSString *)password;
 
 - (CGSize)pageSizeAtIndex:(NSInteger)index;
+- (void)preparePageSizesWithCancelToken:(PDFCancelToken *)token;
 - (CGRect)trimAtIndex:(NSInteger)index;
 - (CGRect)trimAtIndex:(NSInteger)index autoTrim:(BOOL)autoTrim;
 

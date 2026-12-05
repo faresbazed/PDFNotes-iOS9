@@ -272,6 +272,14 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     return result;
 }
 
+- (void)preparePageSizesWithCancelToken:(PDFCancelToken *)token {
+    for (NSInteger i = 0; i < _pageCount && !token.isCancelled; i++) {
+        @autoreleasepool {
+            [self pageSizeAtIndex:i];
+        }
+    }
+}
+
 - (CGRect)trimAtIndex:(NSInteger)index {
     if (index < 0) return CGRectMake(0.0f, 0.0f, 1.0f, 1.0f);
     @synchronized (_trims) {
