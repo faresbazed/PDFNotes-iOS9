@@ -16,7 +16,21 @@ static NSUInteger strokeCopies;
     return copy;
 }
 @end
-typedef NSObject TextNote;
+@interface TextNote : NSObject <NSCopying> {
+    NSString *_identifier, *_text;
+}
+@property (copy) NSString *identifier;
+@property (copy) NSString *text;
+@end
+@implementation TextNote
+@synthesize identifier = _identifier, text = _text;
+- (id)copyWithZone:(NSZone *)zone {
+    TextNote *copy = [[[self class] allocWithZone:zone] init];
+    copy.identifier = self.identifier;
+    copy.text = self.text;
+    return copy;
+}
+@end
 enum { PDFEditAllPages = -1 };
 
 @interface PDFPageEditAction : NSObject {
@@ -128,6 +142,31 @@ int main(void) {
         Check(!dense.canRedo && [dense strokesForPage:0].count == 256 &&
               [[((Stroke *)[dense strokesForPage:0].lastObject).points firstObject] isEqual:@"A"],
               "redo keeps a private copy of committed ink");
+        NSUInteger beforeNote = strokeCopies;
+        NSArray *ink = [dense strokesForPage:0];
+        TextNote *note = [TextNote new];
+        note.identifier = @"note";
+        note.text = @"original";
+        [dense saveNote:note onPage:0];
+        note.text = @"edited";
+        [dense saveNote:note onPage:0];
+        [dense deleteNoteWithID:note.identifier onPage:0];
+        [dense undoReturningPage];
+        Check([[[[dense notesForPage:0] firstObject] text] isEqual:@"edited"], "undo note deletion restores edited note");
+        [dense undoReturningPage];
+        Check([[[[dense notesForPage:0] firstObject] text] isEqual:@"original"], "undo note edit restores original note");
+        [dense redoReturningPage];
+        [dense redoReturningPage];
+        Check([dense notesForPage:0].count == 0 && [[dense strokesForPage:0] isEqual:ink] &&
+              strokeCopies == beforeNote, "note edits, undo and redo make zero copies on a 256-stroke page");
+        [dense undoReturningPage];
+        NSUInteger beforeErase = strokeCopies;
+        [dense replaceStrokes:[ink subarrayWithRange:NSMakeRange(0, 255)] onPage:0];
+        [dense undoReturningPage];
+        [dense redoReturningPage];
+        Check([dense strokesForPage:0].count == 255 && strokeCopies - beforeErase == 255 &&
+              [[[[dense notesForPage:0] firstObject] text] isEqual:@"edited"],
+              "erase copies only incoming ink once; undo and redo preserve notes without copying ink");
         printf("%s: stroke undo regression (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     }
     return failures ? 1 : 0;

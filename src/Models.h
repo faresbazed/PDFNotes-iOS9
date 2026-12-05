@@ -86,7 +86,7 @@ enum { PDFEditAllPages = -1 };
 + (BOOL)hasSavedAnnotationsForPDFPath:(NSString *)pdfPath;
 + (NSInteger)savedLastPageForPDFPath:(NSString *)pdfPath;
 + (BOOL)deleteLibraryItemAtPath:(NSString *)itemPath isDirectory:(BOOL)isDirectory error:(NSError **)error;
-+ (void)moveAnnotationsFromPath:(NSString *)oldPath toPath:(NSString *)newPath isDirectory:(BOOL)isDirectory;
++ (BOOL)moveLibraryItemFromPath:(NSString *)oldPath toPath:(NSString *)newPath isDirectory:(BOOL)isDirectory;
 
 @end
 

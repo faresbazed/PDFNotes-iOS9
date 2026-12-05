@@ -421,25 +421,44 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     }];
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *prompt = ac;
     [ac addAction:[UIAlertAction actionWithTitle:@"Create & Open" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         __strong typeof(self) sSelf = weakSelf;
         if (!sSelf) return;
-        NSString *rawName = [self sanitizeFilename:ac.textFields[0].text];
+        NSString *rawName = [sSelf sanitizeFilename:prompt.textFields[0].text];
         if (rawName.length == 0) rawName = defaultTitle;
-        NSInteger pages = [ac.textFields[1].text integerValue];
+        NSInteger pages = [prompt.textFields[1].text integerValue];
         if (pages <= 0) pages = 20;
         pages = MIN(200, pages);
 
         NSString *filename = [[rawName.pathExtension lowercaseString] isEqualToString:@"pdf"]
             ? rawName
             : [rawName stringByAppendingPathExtension:@"pdf"];
-        NSString *dest = PDFUniqueDestination(sSelf->_directoryPath, filename);
-
-        NSError *err = nil;
-        if ([PDFDoc createNotebookPDFAtPath:dest templateStyle:style pageCount:pages error:&err]) {
-            [sSelf reloadFiles];
-            [sSelf openFileAtPath:dest];
-        }
+        NSString *directory = sSelf->_directoryPath;
+        NSString *staging = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            BOOL generated = [PDFDoc createNotebookPDFAtPath:staging templateStyle:style pageCount:pages error:NULL];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong typeof(weakSelf) controller = weakSelf;
+                NSFileManager *fm = [NSFileManager defaultManager];
+                NSString *dest = generated ? PDFUniqueDestination(directory, filename) : nil;
+                BOOL saved = dest && [fm moveItemAtPath:staging toPath:dest error:NULL];
+                if (!saved) [fm removeItemAtPath:staging error:NULL];
+                if (!controller) return;
+                UIViewController *presented = controller.presentedViewController;
+                BOOL active = controller.navigationController.topViewController == controller && (!presented || presented == prompt);
+                if (saved) {
+                    [controller reloadFiles];
+                    if (active) [controller openFileAtPath:dest];
+                } else if (active) {
+                    UIAlertController *error = [UIAlertController alertControllerWithTitle:@"Could Not Create Notebook"
+                        message:@"Check that the destination folder exists and there is enough free space."
+                        preferredStyle:UIAlertControllerStyleAlert];
+                    [error addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                    [controller presentViewController:error animated:YES completion:nil];
+                }
+            });
+        });
     }]];
     [self presentViewController:ac animated:YES completion:nil];
 }
@@ -835,8 +854,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             return;
         }
 
-        if ([[NSFileManager defaultManager] moveItemAtPath:item.fullPath toPath:newPath error:NULL]) {
-            [AnnotationStore moveAnnotationsFromPath:item.fullPath toPath:newPath isDirectory:item.isDirectory];
+        if ([AnnotationStore moveLibraryItemFromPath:item.fullPath toPath:newPath isDirectory:item.isDirectory]) {
             PDFRelocateLibraryFavorites(item.fullPath, newPath, item.isDirectory, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
             [sSelf reloadFiles];
         }
@@ -902,8 +920,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             if (!sSelf) return;
             NSString *targetDir = dest[@"path"];
             NSString *newPath = PDFUniqueDestination(targetDir, [item.fullPath lastPathComponent]);
-            if ([[NSFileManager defaultManager] moveItemAtPath:item.fullPath toPath:newPath error:NULL]) {
-                [AnnotationStore moveAnnotationsFromPath:item.fullPath toPath:newPath isDirectory:NO];
+            if ([AnnotationStore moveLibraryItemFromPath:item.fullPath toPath:newPath isDirectory:NO]) {
                 PDFRelocateLibraryFavorites(item.fullPath, newPath, NO, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
                 [sSelf reloadFiles];
             }
@@ -924,7 +941,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     NSString *copyName = [NSString stringWithFormat:@"%@-Copy.pdf", item.name];
     NSString *dest = PDFUniqueDestination(parent, copyName);
     if ([[NSFileManager defaultManager] copyItemAtPath:item.fullPath toPath:dest error:NULL]) {
-        NSString *oldAnn = [AnnotationStore annotationFilePathForPDFPath:item.fullPath];
+        NSString *oldAnn = PDFAnnotationFileForReading(item.fullPath, [AnnotationStore documentsDirectory]);
         NSString *newAnn = [AnnotationStore annotationFilePathForPDFPath:dest];
         if ([[NSFileManager defaultManager] fileExistsAtPath:oldAnn]) {
             [[NSFileManager defaultManager] copyItemAtPath:oldAnn toPath:newAnn error:NULL];

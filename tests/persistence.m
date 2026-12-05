@@ -215,9 +215,11 @@ static void TestOverlongSidecar(void) {
         ![fm createFileAtPath:pdf contents:nil attributes:nil]) abort();
     TempStore *store = [[TempStore alloc] initWithPDFPath:pdf];
     [store addStroke:MakeStroke(Stroke.class, 2) onPage:0];
-    Check(![store flushSynchronously], "overlong sidecar cannot silently report a saved edit");
+    Check([store flushSynchronously] && [[[[TempStore alloc] initWithPDFPath:pdf] strokesForPage:0] count] == 1,
+          "an overlong key saves and reopens through a bounded sidecar");
     [store undoReturningPage];
-    Check([store flushSynchronously], "undoing every edit needs no overlong sidecar to be removed");
+    Check([store flushSynchronously] && ![fm fileExistsAtPath:[TempStore annotationFilePathForPDFPath:pdf]],
+          "undoing every edit removes the empty bounded sidecar");
 
     NSDictionary *legacy = @{@"lastPage": @5, @"pages": @{@"0": @[[MakeStroke(Stroke.class, 2) toDictionary]]}};
     NSString *legacyPath = [[documents stringByAppendingPathComponent:@"Annotations"]
@@ -230,7 +232,8 @@ static void TestOverlongSidecar(void) {
     Check(legacyStore.lastPageIndex == 8 && [TempStore savedLastPageForPDFPath:pdf] == 8,
           "stale legacy ink cannot replace newer reading progress");
     [legacyStore clearPage:0];
-    Check(![legacyStore flushSynchronously], "cannot report clearing legacy ink if the empty primary cannot be written");
+    Check([legacyStore flushSynchronously] && [[[[TempStore alloc] initWithPDFPath:pdf] strokesForPage:0] count] == 0 &&
+          [fm fileExistsAtPath:legacyPath], "bounded empty primary masks legacy ink across reopen");
 
     NSString *shortPDF = [dir stringByAppendingPathComponent:@"Short.pdf"];
     NSString *shortLegacy = [[legacyPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Short.pdf.plist"];
@@ -247,6 +250,19 @@ static void TestOverlongSidecar(void) {
     shortStore.lastPageIndex = 9;
     Check([[TempStore alloc] initWithPDFPath:shortPDF].lastPageIndex == 9,
           "empty legacy override does not mask later reading progress");
+
+    NSString *medium = [[@"m" stringByPaddingToLength:100 withString:@"m" startingAtIndex:0] stringByAppendingPathExtension:@"pdf"];
+    NSString *priorPDF = [dir stringByAppendingPathComponent:medium];
+    NSString *priorKey = [TempStore annotationKeyForPDFPath:priorPDF];
+    NSString *priorPath = [[legacyPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:[priorKey stringByAppendingPathExtension:@"plist"]];
+    if (![fm createFileAtPath:priorPDF contents:nil attributes:nil] || ![legacy writeToFile:priorPath atomically:YES]) abort();
+    TempStore *priorStore = [[TempStore alloc] initWithPDFPath:priorPDF];
+    Check([priorStore strokesForPage:0].count == 1, "older long-key sidecar can be read before migration");
+    [priorStore addStroke:MakeStroke(Stroke.class, 2) onPage:0];
+    Check([priorStore flushSynchronously], "older long-key sidecar can save to its bounded name");
+    [priorStore clearPage:0];
+    Check([priorStore flushSynchronously] && [[[[TempStore alloc] initWithPDFPath:priorPDF] strokesForPage:0] count] == 0,
+          "clearing the bounded file does not resurrect the older long-key sidecar");
 }
 
 int main(void) { @autoreleasepool {

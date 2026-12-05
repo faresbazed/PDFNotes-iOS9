@@ -11,7 +11,7 @@ source = (ROOT / "src/Models.m").read_text()
 names = [
     "deepCopyStrokes", "deepCopyNotes", "pushEditAction", "pushUndoForPage", "strokesForPage",
     "addStroke", "replaceStrokes", "clearPage", "hasAnnotations", "swapAnnotationsForDocumentEdit",
-    "clearAllAnnotations", "canUndo", "canRedo",
+    "clearAllAnnotations", "notesForPage", "saveNote", "deleteNoteWithID", "canUndo", "canRedo",
     "applyStateForPage", "undoReturningPage", "redoReturningPage",
 ]
 methods = []
@@ -26,6 +26,8 @@ for name in names:
                     r"[\1 setObject:\2 forKey:pk];", method)
     method = re.sub(r"(_(?:strokes|notes)ByPage)\[pk\]",
                     r"[\1 objectForKey:pk]", method)
+    method = method.replace("list[found] = [note copy];", "[list replaceObjectAtIndex:found withObject:[note copy]];")
+    method = re.sub(r"list\[i\]\.identifier", r"[(TextNote *)[list objectAtIndex:i] identifier]", method)
     methods.append(method)
 
 fixture = (ROOT / "tests/stroke_undo.m").read_text()
