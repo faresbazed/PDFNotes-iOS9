@@ -1,4 +1,4 @@
-# PDF Notes v4.0.1 (iPad 3 / iOS 9.3.6 Edition)
+# PDF Notes v4.1 (iPad 3 / iOS 9.3.6 Edition)
 
 Lightweight, native Objective-C PDF reader, handwritten annotator, and notebook app engineered specifically for **iPad 3 (`armv7` 32-bit, A5X SoC, 2048×1536 Retina display, 1 GB RAM) running iOS 9.0–9.3.6**.
 
@@ -8,7 +8,7 @@ In the library, swipe left on a PDF or notebook and tap **Favorite**, or long-pr
 
 **Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.
 
-1. **On v4.0, no update is needed to back up.** Return to the library so edits are saved. Connect and unlock the iPad, then use 3uTools’ app file sharing (or iTunes File Sharing) to open **PDF Notes → Documents**. Copy **all its contents** to a new folder on your PC, including nested folders and `Annotations`. The PDFs alone do not contain your editable handwriting, notes or bookmarks.
+1. **You can back up before updating, even on v4.0.** Return to the library so edits are saved. Connect and unlock the iPad, then use 3uTools’ app file sharing (or iTunes File Sharing) to open **PDF Notes → Documents**. Copy **all its contents** to a new folder on your PC, including nested folders and `Annotations`. The PDFs alone do not contain your editable handwriting, notes or bookmarks.
 2. **Check the copy before installing.** Compare the folder contents and file sizes, open a few PDFs on the PC, and check that the annotation files are present if you marked up documents. Keep this copy until you have checked the updated library.
 3. **Update over the installed app.** Use the same app identity (`com.pdfnotes.ios9`) and compatible signing. If 3uTools offers only uninstall/reinstall, asks to delete data, or reports a signing conflict, cancel rather than removing your only copy.
 4. **If the library is empty**, first turn off Favorites and clear any search. Check Documents over USB. If the files are gone, close PDF Notes and copy the backed-up **contents** into its new Documents folder, not into `Documents/Documents`. Preserve names, subfolders and `Annotations`. If anything is already there, copy it to the PC separately first and resolve conflicts rather than replacing newer work. Reopen PDF Notes and check a marked-up PDF.
