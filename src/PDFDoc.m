@@ -1,5 +1,7 @@
 #import "PDFDoc.h"
 #import "PDFRasterSize.h"
+#import "PDFNoteExportLayout.h"
+#import "PDFToUnicode.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <math.h>
 
@@ -19,18 +21,62 @@
 
 typedef struct {
     __unsafe_unretained NSMutableString *buffer;
+    __unsafe_unretained NSMutableDictionary *fontMaps;
+    __unsafe_unretained NSMutableArray *fontStack;
+    __unsafe_unretained PDFToUnicode *fontMap;
 } PDFTextScanCtx;
 
-static void PDFAppendPDFString(CGPDFStringRef pdfStr, NSMutableString *outStr) {
-    if (!pdfStr || !outStr) return;
+static void PDFOp_Font(CGPDFScannerRef scanner, void *info) {
+    PDFTextScanCtx *ctx = info;
+    CGPDFReal size = 0;
+    const char *name = NULL;
+    if (!CGPDFScannerPopNumber(scanner, &size) || !CGPDFScannerPopName(scanner, &name)) return;
+    ctx->fontMap = nil;
+    CGPDFObjectRef font = CGPDFContentStreamGetResource(CGPDFScannerGetContentStream(scanner), "Font", name);
+    CGPDFDictionaryRef dictionary = NULL;
+    if (!font || !CGPDFObjectGetValue(font, kCGPDFObjectTypeDictionary, &dictionary)) return;
+    NSValue *key = [NSValue valueWithPointer:dictionary];
+    id map = [ctx->fontMaps objectForKey:key];
+    if (!map) {
+        CGPDFStreamRef toUnicode = NULL;
+        if (CGPDFDictionaryGetStream(dictionary, "ToUnicode", &toUnicode)) {
+            CGPDFDataFormat format;
+            NSData *data = CFBridgingRelease(CGPDFStreamCopyData(toUnicode, &format));
+            map = [[PDFToUnicode alloc] initWithCMapData:data];
+        }
+        [ctx->fontMaps setObject:map ?: [NSNull null] forKey:key];
+    }
+    if (map != [NSNull null]) ctx->fontMap = map;
+}
+
+static void PDFOp_Save(CGPDFScannerRef scanner, void *info) {
+    PDFTextScanCtx *ctx = info;
+    [ctx->fontStack addObject:ctx->fontMap ?: (id)[NSNull null]];
+}
+
+static void PDFOp_Restore(CGPDFScannerRef scanner, void *info) {
+    PDFTextScanCtx *ctx = info;
+    id map = [ctx->fontStack lastObject];
+    if (!map) return;
+    ctx->fontMap = map == [NSNull null] ? nil : map;
+    [ctx->fontStack removeLastObject];
+}
+
+static void PDFAppendPDFString(CGPDFStringRef pdfStr, PDFTextScanCtx *ctx) {
+    if (!pdfStr) return;
+    NSMutableString *outStr = ctx->buffer;
+    const unsigned char *bytes = CGPDFStringGetBytePtr(pdfStr);
+    size_t len = CGPDFStringGetLength(pdfStr);
+    if (ctx->fontMap && bytes && len > 0) {
+        [outStr appendString:[ctx->fontMap decodeBytes:bytes length:len]];
+        return;
+    }
     CFStringRef cfStr = CGPDFStringCopyTextString(pdfStr);
     if (cfStr) {
         [outStr appendString:(__bridge NSString *)cfStr];
         CFRelease(cfStr);
         return;
     }
-    const unsigned char *bytes = CGPDFStringGetBytePtr(pdfStr);
-    size_t len = CGPDFStringGetLength(pdfStr);
     if (bytes && len > 0) {
         NSString *latin = [[NSString alloc] initWithBytes:bytes length:len encoding:NSISOLatin1StringEncoding];
         if (latin) [outStr appendString:latin];
@@ -41,7 +87,7 @@ static void PDFOp_Tj(CGPDFScannerRef scanner, void *info) {
     PDFTextScanCtx *ctx = (PDFTextScanCtx *)info;
     CGPDFStringRef str = NULL;
     if (CGPDFScannerPopString(scanner, &str)) {
-        PDFAppendPDFString(str, ctx->buffer);
+        PDFAppendPDFString(str, ctx);
     }
 }
 
@@ -50,7 +96,7 @@ static void PDFOp_Quote(CGPDFScannerRef scanner, void *info) {
     [ctx->buffer appendString:@"\n"];
     CGPDFStringRef str = NULL;
     if (CGPDFScannerPopString(scanner, &str)) {
-        PDFAppendPDFString(str, ctx->buffer);
+        PDFAppendPDFString(str, ctx);
     }
 }
 
@@ -59,7 +105,7 @@ static void PDFOp_DoubleQuote(CGPDFScannerRef scanner, void *info) {
     [ctx->buffer appendString:@"\n"];
     CGPDFStringRef str = NULL;
     if (CGPDFScannerPopString(scanner, &str)) {
-        PDFAppendPDFString(str, ctx->buffer);
+        PDFAppendPDFString(str, ctx);
     }
 }
 
@@ -75,7 +121,7 @@ static void PDFOp_TJ(CGPDFScannerRef scanner, void *info) {
         if (type == kCGPDFObjectTypeString) {
             CGPDFStringRef s = NULL;
             if (CGPDFObjectGetValue(obj, kCGPDFObjectTypeString, &s)) {
-                PDFAppendPDFString(s, ctx->buffer);
+                PDFAppendPDFString(s, ctx);
             }
         } else if (type == kCGPDFObjectTypeReal || type == kCGPDFObjectTypeInteger) {
             CGPDFReal kern = 0.0;
@@ -98,6 +144,9 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         table = CGPDFOperatorTableCreate();
+        CGPDFOperatorTableSetCallback(table, "Tf", &PDFOp_Font);
+        CGPDFOperatorTableSetCallback(table, "q", &PDFOp_Save);
+        CGPDFOperatorTableSetCallback(table, "Q", &PDFOp_Restore);
         CGPDFOperatorTableSetCallback(table, "Tj", &PDFOp_Tj);
         CGPDFOperatorTableSetCallback(table, "TJ", &PDFOp_TJ);
         CGPDFOperatorTableSetCallback(table, "'", &PDFOp_Quote);
@@ -592,16 +641,14 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
 
 #pragma mark - PDF Outline (Table of Contents)
 
-- (NSInteger)pageIndexForPageDictionary:(CGPDFDictionaryRef)targetDict {
-    if (!targetDict || !_pdf) return NSNotFound;
+- (NSDictionary<NSValue *, NSNumber *> *)outlinePageIndices {
+    NSMutableDictionary *indices = [NSMutableDictionary dictionary];
     size_t count = CGPDFDocumentGetNumberOfPages(_pdf);
     for (size_t i = 1; i <= count; i++) {
         CGPDFPageRef p = CGPDFDocumentGetPage(_pdf, i);
-        if (p && CGPDFPageGetDictionary(p) == targetDict) {
-            return (NSInteger)(i - 1);
-        }
+        if (p) indices[[NSValue valueWithPointer:CGPDFPageGetDictionary(p)]] = @(i - 1);
     }
-    return NSNotFound;
+    return indices;
 }
 
 - (CGPDFArrayRef)findNamedDestInNameTree:(CGPDFDictionaryRef)node name:(const char *)targetName depth:(int)depth {
@@ -644,7 +691,9 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     return NULL;
 }
 
-- (NSInteger)resolveDestObject:(CGPDFObjectRef)destObj catalog:(CGPDFDictionaryRef)catalog {
+- (NSInteger)resolveDestObject:(CGPDFObjectRef)destObj
+                       catalog:(CGPDFDictionaryRef)catalog
+                   pageIndices:(NSDictionary<NSValue *, NSNumber *> *)pageIndices {
     if (!destObj) return NSNotFound;
     CGPDFObjectType type = CGPDFObjectGetType(destObj);
     CGPDFArrayRef destArray = NULL;
@@ -695,7 +744,8 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     if (destArray && CGPDFArrayGetCount(destArray) > 0) {
         CGPDFDictionaryRef pageDict = NULL;
         if (CGPDFArrayGetDictionary(destArray, 0, &pageDict) && pageDict) {
-            return [self pageIndexForPageDictionary:pageDict];
+            NSNumber *index = pageIndices[[NSValue valueWithPointer:pageDict]];
+            return index ? index.integerValue : NSNotFound;
         }
         CGPDFInteger pageNum = 0;
         if (CGPDFArrayGetInteger(destArray, 0, &pageNum)) {
@@ -709,7 +759,8 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
                    catalog:(CGPDFDictionaryRef)catalog
                      level:(NSInteger)level
                       into:(NSMutableArray<PDFOutlineItem *> *)outItems
-                   visited:(NSMutableSet<NSValue *> *)visited {
+                   visited:(NSMutableSet<NSValue *> *)visited
+               pageIndices:(NSDictionary<NSValue *, NSNumber *> *)pageIndices {
     CGPDFDictionaryRef cur = firstItem;
     while (cur && outItems.count < 800) {
         NSValue *ptrVal = [NSValue valueWithPointer:cur];
@@ -729,7 +780,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
         NSInteger pageIdx = NSNotFound;
         CGPDFObjectRef destObj = NULL;
         if (CGPDFDictionaryGetObject(cur, "Dest", &destObj) && destObj) {
-            pageIdx = [self resolveDestObject:destObj catalog:catalog];
+            pageIdx = [self resolveDestObject:destObj catalog:catalog pageIndices:pageIndices];
         } else {
             CGPDFDictionaryRef action = NULL;
             if (CGPDFDictionaryGetDictionary(cur, "A", &action) && action) {
@@ -737,7 +788,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
                 if (CGPDFDictionaryGetName(action, "S", &sType) && sType && [@(sType) isEqualToString:@"GoTo"]) {
                     CGPDFObjectRef dObj = NULL;
                     if (CGPDFDictionaryGetObject(action, "D", &dObj) && dObj) {
-                        pageIdx = [self resolveDestObject:dObj catalog:catalog];
+                        pageIdx = [self resolveDestObject:dObj catalog:catalog pageIndices:pageIndices];
                     }
                 }
             }
@@ -753,7 +804,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
 
         CGPDFDictionaryRef child = NULL;
         if (CGPDFDictionaryGetDictionary(cur, "First", &child) && child) {
-            [self collectOutlineNode:child catalog:catalog level:level + 1 into:outItems visited:visited];
+            [self collectOutlineNode:child catalog:catalog level:level + 1 into:outItems visited:visited pageIndices:pageIndices];
         }
 
         CGPDFDictionaryRef next = NULL;
@@ -778,7 +829,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
             CGPDFDictionaryRef first = NULL;
             if (CGPDFDictionaryGetDictionary(outlines, "First", &first) && first) {
                 NSMutableSet<NSValue *> *visited = [NSMutableSet set];
-                [self collectOutlineNode:first catalog:catalog level:0 into:items visited:visited];
+                [self collectOutlineNode:first catalog:catalog level:0 into:items visited:visited pageIndices:[self outlinePageIndices]];
             }
         }
     }
@@ -799,7 +850,9 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
         if (page) {
             CGPDFContentStreamRef stream = CGPDFContentStreamCreateWithPage(page);
             if (stream) {
-                PDFTextScanCtx scanCtx = { .buffer = buffer };
+                __attribute__((objc_precise_lifetime)) NSMutableDictionary *fontMaps = [NSMutableDictionary dictionary];
+                __attribute__((objc_precise_lifetime)) NSMutableArray *fontStack = [NSMutableArray array];
+                PDFTextScanCtx scanCtx = { .buffer = buffer, .fontMaps = fontMaps, .fontStack = fontStack };
                 CGPDFScannerRef scanner = CGPDFScannerCreate(stream, PDFSharedOperatorTable(), &scanCtx);
                 if (scanner) {
                     CGPDFScannerScan(scanner);
@@ -947,26 +1000,31 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
             for (TextNote *n in notes) {
                 if (!ctx || n.text.length == 0) continue;
                 CGContextSaveGState(ctx);
-                CGFloat nx = n.normalizedPosition.x * pageSz.width;
-                CGFloat ny = n.normalizedPosition.y * pageSz.height;
-                CGFloat maxW = MIN(190.0f, MAX(100.0f, pageSz.width - nx - 12.0f));
+                CGFloat maxW = MIN(190.0f, MAX(40.0f, pageSz.width - 2.0f));
                 UIFont *font = [UIFont systemFontOfSize:MAX(9.0f, n.fontSize * (pageSz.width / 612.0f))];
                 NSDictionary *attrs = @{
                     NSFontAttributeName: font,
                     NSForegroundColorAttributeName: [UIColor colorWithWhite:0.12f alpha:1.0f],
                 };
-                CGRect textBounds = [n.text boundingRectWithSize:CGSizeMake(maxW - 14.0f, 400.0f)
-                                                         options:NSStringDrawingUsesLineFragmentOrigin
+                NSStringDrawingOptions options = NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading;
+                CGRect textBounds = [n.text boundingRectWithSize:CGSizeMake(maxW - 14.0f, CGFLOAT_MAX)
+                                                         options:options
                                                       attributes:attrs
                                                          context:nil];
-                CGRect cardRect = CGRectMake(nx, ny, ceilf((float)textBounds.size.width) + 14.0f, ceilf((float)textBounds.size.height) + 12.0f);
+                CGFloat width = ceil(textBounds.size.width) + 14.0f;
+                CGFloat height = ceil(textBounds.size.height) + 12.0f;
+                PDFNoteExportLayout layout = PDFNoteFitOnPage(pageSz.width, pageSz.height, width, height,
+                    n.normalizedPosition.x, n.normalizedPosition.y);
+                CGContextTranslateCTM(ctx, layout.x, layout.y);
+                CGContextScaleCTM(ctx, layout.scale, layout.scale);
+                CGRect cardRect = CGRectMake(0, 0, width, height);
                 UIBezierPath *card = [UIBezierPath bezierPathWithRoundedRect:cardRect cornerRadius:5.0f];
                 [[n.color colorWithAlphaComponent:0.93f] setFill];
                 [card fill];
                 [[UIColor colorWithWhite:0.0f alpha:0.22f] setStroke];
                 card.lineWidth = 0.8f;
                 [card stroke];
-                [n.text drawInRect:CGRectInset(cardRect, 7.0f, 6.0f) withAttributes:attrs];
+                [n.text drawWithRect:CGRectInset(cardRect, 7.0f, 6.0f) options:options attributes:attrs context:nil];
                 CGContextRestoreGState(ctx);
             }
         }
@@ -1008,9 +1066,10 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     pageCount = MIN(pageCount, 200);
 
     CGRect pageRect = CGRectMake(0.0f, 0.0f, 612.0f, 792.0f); // Standard US Letter
-    if (!UIGraphicsBeginPDFContextToFile(outputPath, pageRect, @{
-            (NSString *)kCGPDFContextCreator: @"PDF Notes 3.0 Notebook Generator",
-        })) {
+    NSDictionary *metadata = @{ (NSString *)kCGPDFContextCreator: @"PDF Notes 3.0 Notebook Generator" };
+    NSURL *url = [NSURL fileURLWithPath:outputPath];
+    CGContextRef ctx = CGPDFContextCreateWithURL((__bridge CFURLRef)url, &pageRect, (__bridge CFDictionaryRef)metadata);
+    if (!ctx) {
         if (outError) {
             *outError = [NSError errorWithDomain:@"com.pdfnotes.notebook"
                                             code:1
@@ -1021,19 +1080,18 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
 
     for (NSInteger p = 0; p < pageCount; p++) {
         @autoreleasepool {
-            UIGraphicsBeginPDFPageWithInfo(pageRect, nil);
-            CGContextRef ctx = UIGraphicsGetCurrentContext();
-            if (!ctx) continue;
+            CGPDFContextBeginPage(ctx, NULL);
+            CGContextSaveGState(ctx);
+            CGContextTranslateCTM(ctx, 0.0f, pageRect.size.height);
+            CGContextScaleCTM(ctx, 1.0f, -1.0f);
 
             // Warm off-white paper
-            [[UIColor colorWithRed:0.996f green:0.994f blue:0.985f alpha:1.0f] setFill];
+            CGContextSetRGBFillColor(ctx, 0.996f, 0.994f, 0.985f, 1.0f);
             CGContextFillRect(ctx, pageRect);
 
-            UIColor *lineColor = [UIColor colorWithRed:0.74f green:0.83f blue:0.92f alpha:0.75f];
-            UIColor *marginColor = [UIColor colorWithRed:0.91f green:0.58f blue:0.60f alpha:0.65f];
+            CGContextSetRGBStrokeColor(ctx, 0.74f, 0.83f, 0.92f, 0.75f);
 
             if (style == PDFNotebookTemplateRuled) {
-                [lineColor setStroke];
                 CGContextSetLineWidth(ctx, 0.65f);
                 for (CGFloat y = 72.0f; y <= 748.0f; y += 24.0f) {
                     CGContextMoveToPoint(ctx, 36.0f, y);
@@ -1041,13 +1099,12 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
                 }
                 CGContextStrokePath(ctx);
 
-                [marginColor setStroke];
+                CGContextSetRGBStrokeColor(ctx, 0.91f, 0.58f, 0.60f, 0.65f);
                 CGContextSetLineWidth(ctx, 0.85f);
                 CGContextMoveToPoint(ctx, 72.0f, 36.0f);
                 CGContextAddLineToPoint(ctx, 72.0f, 756.0f);
                 CGContextStrokePath(ctx);
             } else if (style == PDFNotebookTemplateGrid) {
-                [lineColor setStroke];
                 CGContextSetLineWidth(ctx, 0.5f);
                 CGFloat step = 18.0f;
                 for (CGFloat x = 36.0f; x <= 576.0f + 0.1f; x += step) {
@@ -1060,15 +1117,15 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
                 }
                 CGContextStrokePath(ctx);
             } else if (style == PDFNotebookTemplateDotted) {
-                [[UIColor colorWithRed:0.62f green:0.68f blue:0.76f alpha:0.75f] setFill];
+                CGContextSetRGBFillColor(ctx, 0.62f, 0.68f, 0.76f, 0.75f);
                 CGFloat step = 18.0f;
                 for (CGFloat y = 42.0f; y <= 750.0f; y += step) {
                     for (CGFloat x = 42.0f; x <= 570.0f; x += step) {
-                        CGContextFillEllipseInRect(ctx, CGRectMake(x - 0.9f, y - 0.9f, 1.8f, 1.8f));
+                        CGContextAddEllipseInRect(ctx, CGRectMake(x - 0.9f, y - 0.9f, 1.8f, 1.8f));
                     }
                 }
+                CGContextFillPath(ctx);
             } else if (style == PDFNotebookTemplateCornell) {
-                [lineColor setStroke];
                 CGContextSetLineWidth(ctx, 0.65f);
                 // Notes area ruled lines
                 for (CGFloat y = 96.0f; y <= 636.0f; y += 24.0f) {
@@ -1078,7 +1135,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
                 CGContextStrokePath(ctx);
 
                 // Header, cue divider, and summary divider
-                [marginColor setStroke];
+                CGContextSetRGBStrokeColor(ctx, 0.91f, 0.58f, 0.60f, 0.65f);
                 CGContextSetLineWidth(ctx, 1.0f);
                 CGContextMoveToPoint(ctx, 36.0f, 72.0f);
                 CGContextAddLineToPoint(ctx, 576.0f, 72.0f);
@@ -1088,10 +1145,13 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
                 CGContextAddLineToPoint(ctx, 576.0f, 648.0f);
                 CGContextStrokePath(ctx);
             }
+            CGContextRestoreGState(ctx);
+            CGPDFContextEndPage(ctx);
         }
     }
 
-    UIGraphicsEndPDFContext();
+    CGPDFContextClose(ctx);
+    CGContextRelease(ctx);
     return YES;
 }
 

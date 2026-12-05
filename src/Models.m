@@ -393,6 +393,7 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 @interface PDFAnnotationWrite : NSOperation
 @property (nonatomic, copy) NSString *path;
 @property (nonatomic, copy) NSString *legacyPath;
+@property (nonatomic, copy) NSString *priorPath;
 @property (nonatomic, copy) NSDictionary<NSString *, NSArray<Stroke *> *> *pages;
 @property (nonatomic, copy) NSDictionary<NSString *, NSArray<TextNote *> *> *notes;
 @property (nonatomic, copy) NSIndexSet *bookmarks;
@@ -439,7 +440,9 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 
     // Keep an empty primary plist if deleting it could expose a legacy sidecar.
     BOOL hasAnnotations = pagesOut.count || notesOut.count || bmOut.count;
-    if (!hasAnnotations && (!_legacyPath || ![[NSFileManager defaultManager] fileExistsAtPath:_legacyPath])) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (!hasAnnotations && (!_legacyPath || ![fm fileExistsAtPath:_legacyPath]) &&
+        (!_priorPath || ![fm fileExistsAtPath:_priorPath])) {
         return unlink(_path.fileSystemRepresentation) == 0 || errno == ENOENT || errno == ENAMETOOLONG;
     }
 
@@ -529,8 +532,8 @@ static const NSUInteger kMaxUndoSteps = 45;
 }
 
 + (NSString *)annotationFilePathForPDFPath:(NSString *)pdfPath {
-    NSString *key = [self annotationKeyForPDFPath:pdfPath];
-    return [[self annotationsDirectory] stringByAppendingPathComponent:[key stringByAppendingPathExtension:@"plist"]];
+    [self annotationsDirectory];
+    return PDFAnnotationFile(pdfPath, [self documentsDirectory]);
 }
 
 + (BOOL)hasSavedAnnotationsForPDFPath:(NSString *)pdfPath {
@@ -541,7 +544,7 @@ static const NSUInteger kMaxUndoSteps = 45;
     NSString *key = [NSString stringWithFormat:@"lastPage.%@", [self annotationKeyForPDFPath:pdfPath]];
     NSInteger savedPage = PDFScalarInteger([[NSUserDefaults standardUserDefaults] objectForKey:key], -1);
     if (savedPage >= 0) return savedPage;
-    NSString *path = [self annotationFilePathForPDFPath:pdfPath];
+    NSString *path = PDFAnnotationFileForReading(pdfPath, [self documentsDirectory]);
     if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
         NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:path];
         if ([dict isKindOfClass:[NSDictionary class]] && dict[@"lastPage"] != nil) {
@@ -555,8 +558,8 @@ static const NSUInteger kMaxUndoSteps = 45;
     return PDFDeleteLibraryItem(itemPath, isDirectory, [self documentsDirectory], [NSUserDefaults standardUserDefaults], error);
 }
 
-+ (void)moveAnnotationsFromPath:(NSString *)oldPath toPath:(NSString *)newPath isDirectory:(BOOL)isDirectory {
-    PDFMoveAnnotations(oldPath, newPath, isDirectory, [self documentsDirectory], [NSUserDefaults standardUserDefaults]);
++ (BOOL)moveLibraryItemFromPath:(NSString *)oldPath toPath:(NSString *)newPath isDirectory:(BOOL)isDirectory {
+    return PDFMoveLibraryItem(oldPath, newPath, isDirectory, [self documentsDirectory], [NSUserDefaults standardUserDefaults]);
 }
 
 + (void)migrateLegacyAnnotationKeysIfNeeded {
@@ -568,8 +571,7 @@ static const NSUInteger kMaxUndoSteps = 45;
     if (self) {
         _pdfPath = [pdfPath copy];
         _annotationKey = [[[self class] annotationKeyForPDFPath:pdfPath] copy];
-        NSString *dir = [[[self class] documentsDirectory] stringByAppendingPathComponent:@"Annotations"];
-        _filePath = [dir stringByAppendingPathComponent:[_annotationKey stringByAppendingPathExtension:@"plist"]];
+        _filePath = [PDFAnnotationFile(pdfPath, [[self class] documentsDirectory]) copy];
         _saveQueue = [[NSOperationQueue alloc] init];
         _saveQueue.maxConcurrentOperationCount = 1;
         _saveQueue.qualityOfService = NSQualityOfServiceUtility;
@@ -596,12 +598,8 @@ static const NSUInteger kMaxUndoSteps = 45;
     [self flushSynchronously];
 }
 
-- (NSString *)filePath {
-    return _filePath;
-}
-
 - (void)loadFromDisk {
-    NSString *primaryPath = [self filePath];
+    NSString *primaryPath = PDFAnnotationFileForReading(_pdfPath, [[self class] documentsDirectory]);
     NSString *loadedPath = primaryPath;
     NSData *data = [NSData dataWithContentsOfFile:primaryPath];
 
@@ -753,10 +751,10 @@ static const NSUInteger kMaxUndoSteps = 45;
              afterNotes:(NSArray<TextNote *> *)afterNotes {
     PDFPageEditAction *act = [[PDFPageEditAction alloc] init];
     act.pageIndex = pageIndex;
-    act.beforeStrokes = [[self class] deepCopyStrokes:beforeStrokes];
-    act.afterStrokes = [[self class] deepCopyStrokes:afterStrokes];
-    act.beforeNotes = [[self class] deepCopyNotes:beforeNotes];
-    act.afterNotes = [[self class] deepCopyNotes:afterNotes];
+    act.beforeStrokes = [beforeStrokes copy];
+    act.afterStrokes = [afterStrokes copy];
+    act.beforeNotes = beforeNotes ? [[self class] deepCopyNotes:beforeNotes] : nil;
+    act.afterNotes = afterNotes ? [[self class] deepCopyNotes:afterNotes] : nil;
 
     [self pushEditAction:act];
 }
@@ -842,15 +840,13 @@ static const NSUInteger kMaxUndoSteps = 45;
 - (void)replaceStrokes:(NSArray<Stroke *> *)strokes onPage:(NSInteger)pageIndex {
     NSString *pk = [NSString stringWithFormat:@"%ld", (long)pageIndex];
     NSArray<Stroke *> *before = _strokesByPage[pk] ?: @[];
-    NSArray<TextNote *> *notes = _notesByPage[pk] ?: @[];
-
     NSMutableArray<Stroke *> *after = [[[self class] deepCopyStrokes:strokes] mutableCopy];
     if (after.count > 0) {
         _strokesByPage[pk] = after;
     } else {
         [_strokesByPage removeObjectForKey:pk];
     }
-    [self pushUndoForPage:pageIndex beforeStrokes:before afterStrokes:after beforeNotes:notes afterNotes:notes];
+    [self pushUndoForPage:pageIndex beforeStrokes:before afterStrokes:after beforeNotes:nil afterNotes:nil];
     [self markDirty];
 }
 
@@ -898,8 +894,7 @@ static const NSUInteger kMaxUndoSteps = 45;
 - (void)saveNote:(TextNote *)note onPage:(NSInteger)pageIndex {
     if (!note) return;
     NSString *pk = [NSString stringWithFormat:@"%ld", (long)pageIndex];
-    NSArray<Stroke *> *strokes = _strokesByPage[pk] ?: @[];
-    NSArray<TextNote *> *beforeNotes = [[self class] deepCopyNotes:(_notesByPage[pk] ?: @[])];
+    NSArray<TextNote *> *beforeNotes = [_notesByPage[pk] copy] ?: @[];
 
     NSMutableArray<TextNote *> *list = _notesByPage[pk];
     if (!list) {
@@ -918,7 +913,7 @@ static const NSUInteger kMaxUndoSteps = 45;
     } else {
         [list addObject:[note copy]];
     }
-    [self pushUndoForPage:pageIndex beforeStrokes:strokes afterStrokes:strokes beforeNotes:beforeNotes afterNotes:list];
+    [self pushUndoForPage:pageIndex beforeStrokes:nil afterStrokes:nil beforeNotes:beforeNotes afterNotes:list];
     [self markDirty];
 }
 
@@ -928,8 +923,7 @@ static const NSUInteger kMaxUndoSteps = 45;
     NSMutableArray<TextNote *> *list = _notesByPage[pk];
     if (!list) return;
 
-    NSArray<Stroke *> *strokes = _strokesByPage[pk] ?: @[];
-    NSArray<TextNote *> *beforeNotes = [[self class] deepCopyNotes:list];
+    NSArray<TextNote *> *beforeNotes = [list copy];
 
     BOOL removed = NO;
     for (NSInteger i = (NSInteger)list.count - 1; i >= 0; i--) {
@@ -942,7 +936,7 @@ static const NSUInteger kMaxUndoSteps = 45;
     if (list.count == 0) {
         [_notesByPage removeObjectForKey:pk];
     }
-    [self pushUndoForPage:pageIndex beforeStrokes:strokes afterStrokes:strokes beforeNotes:beforeNotes afterNotes:(list ?: @[])];
+    [self pushUndoForPage:pageIndex beforeStrokes:nil afterStrokes:nil beforeNotes:beforeNotes afterNotes:list];
     [self markDirty];
 }
 
@@ -957,8 +951,7 @@ static const NSUInteger kMaxUndoSteps = 45;
             n.normalizedPosition = CGPointMake(PDFSafeFloat(pos.x, 0.15f, 0.01f, 0.96f),
                                                PDFSafeFloat(pos.y, 0.15f, 0.01f, 0.96f));
             if (recordUndo) {
-                NSArray<Stroke *> *strokes = _strokesByPage[pk] ?: @[];
-                [self pushUndoForPage:pageIndex beforeStrokes:strokes afterStrokes:strokes beforeNotes:beforeNotes afterNotes:list];
+                [self pushUndoForPage:pageIndex beforeStrokes:nil afterStrokes:nil beforeNotes:beforeNotes afterNotes:list];
             }
             [self markDirty];
             break;
@@ -1014,15 +1007,13 @@ static const NSUInteger kMaxUndoSteps = 45;
 
 - (void)applyStateForPage:(NSInteger)pageIndex strokes:(NSArray<Stroke *> *)strokes notes:(NSArray<TextNote *> *)notes {
     NSString *pk = [NSString stringWithFormat:@"%ld", (long)pageIndex];
-    if (strokes.count > 0) {
-        _strokesByPage[pk] = [[[self class] deepCopyStrokes:strokes] mutableCopy];
-    } else {
-        [_strokesByPage removeObjectForKey:pk];
+    if (strokes) {
+        if (strokes.count > 0) _strokesByPage[pk] = [strokes mutableCopy];
+        else [_strokesByPage removeObjectForKey:pk];
     }
-    if (notes.count > 0) {
-        _notesByPage[pk] = [[[self class] deepCopyNotes:notes] mutableCopy];
-    } else {
-        [_notesByPage removeObjectForKey:pk];
+    if (notes) {
+        if (notes.count > 0) _notesByPage[pk] = [[[self class] deepCopyNotes:notes] mutableCopy];
+        else [_notesByPage removeObjectForKey:pk];
     }
     [self markDirty];
 }
@@ -1083,6 +1074,7 @@ static const NSUInteger kMaxUndoSteps = 45;
 - (PDFAnnotationWrite *)newWrite {
     PDFAnnotationWrite *write = [[PDFAnnotationWrite alloc] init];
     write.path = _filePath;
+    write.priorPath = PDFPriorAnnotationFile(_pdfPath, [[self class] documentsDirectory]);
     NSString *legacyName = [_pdfPath.lastPathComponent stringByAppendingPathExtension:@"plist"];
     if (![_filePath.lastPathComponent isEqualToString:legacyName])
         write.legacyPath = [_filePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:legacyName];

@@ -112,6 +112,76 @@ int main(void) {
         Check(PDFLegacyAnnotationFile(course, docs) == nil && PDFLegacyAnnotationFile(other, docs) == nil, "ambiguous legacy basename is not shared");
         [fm removeItemAtPath:docs error:NULL];
     }
+    @autoreleasepool {
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSString *docs = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+        for (NSString *dir in @[@"Annotations", @"A", @"B"])
+            [fm createDirectoryAtPath:[docs stringByAppendingPathComponent:dir] withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        [defaults setBool:YES forKey:@"annotationKeysPercentEscapedV1"];
+        [defaults removeObjectForKey:@"annotationFilenamesBoundedV1"];
+        NSString *a = [docs stringByAppendingPathComponent:@"A/Handout.pdf"];
+        NSString *b = [docs stringByAppendingPathComponent:@"B/Handout.pdf"];
+        NSString *renamed = [docs stringByAppendingPathComponent:@"A/Lesson.pdf"];
+        Write(a);
+        Write(File(docs, @"Handout.pdf"));
+        Check(PDFMoveLibraryItem(a, renamed, NO, docs, defaults) &&
+              [fm fileExistsAtPath:PDFAnnotationFile(renamed, docs)], "rename transfers uniquely owned filename-only annotations");
+        Write(b);
+        Check(PDFLegacyAnnotationFile(b, docs) == nil, "later same-name PDF cannot claim renamed document's legacy notes");
+        Write(a);
+        Write(File(docs, @"Handout.pdf"));
+        Check(PDFMoveLibraryItem(a, [a stringByAppendingString:@".pdf"], NO, docs, defaults) &&
+              PDFLegacyAnnotationFile(b, docs) == nil, "rename does not award an ambiguous basename file to the remaining PDF");
+
+        NSString *parent = [docs stringByAppendingPathComponent:[@"x" stringByPaddingToLength:230 withString:@"x" startingAtIndex:0]];
+        [fm createDirectoryAtPath:parent withIntermediateDirectories:NO attributes:nil error:NULL];
+        NSString *near = [parent stringByAppendingPathComponent:@"PDF.pdf"];
+        Write(near);
+        NSString *old = File(docs, PDFAnnotationKey(near, docs));
+        Write(old);
+        PDFMigrateAnnotations(docs, defaults);
+        Check(![fm fileExistsAtPath:old] && [fm fileExistsAtPath:PDFAnnotationFile(near, docs)],
+              "migration moves previously valid long escaped filenames");
+        NSString *restored = [parent stringByAppendingPathComponent:@"R.pdf"];
+        Write(restored);
+        NSString *restoredKey = PDFAnnotationKey(restored, docs);
+        NSString *prior = File(docs, restoredKey);
+        NSString *stale = File(docs, [restoredKey stringByReplacingOccurrencesOfString:@"%2F" withString:@"__"]);
+        if (![@"newer" writeToFile:prior atomically:YES encoding:NSUTF8StringEncoding error:NULL] ||
+            ![@"older" writeToFile:stale atomically:YES encoding:NSUTF8StringEncoding error:NULL]) abort();
+        [defaults removeObjectForKey:@"annotationKeysPercentEscapedV1"];
+        [defaults removeObjectForKey:@"annotationFilenamesBoundedV1"];
+        PDFMigrateAnnotations(docs, defaults);
+        Check([[NSString stringWithContentsOfFile:PDFAnnotationFile(restored, docs) encoding:NSUTF8StringEncoding error:NULL] isEqual:@"newer"],
+              "restoring without defaults prefers the escaped sidecar over an older legacy copy");
+        NSString *deep = [parent stringByAppendingPathComponent:@"Annotations/A much deeper folder"];
+        [fm createDirectoryAtPath:deep withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *moved = [deep stringByAppendingPathComponent:@"Lesson.pdf"];
+        Check([[PDFAnnotationKey(moved, docs) stringByAppendingPathExtension:@"plist"] lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 255 &&
+              PDFMoveLibraryItem(renamed, moved, NO, docs, defaults) &&
+              [fm fileExistsAtPath:PDFAnnotationFile(moved, docs)], "moving beyond the component limit preserves the sidecar");
+        NSString *newParent = [docs stringByAppendingPathComponent:@"Short"];
+        NSString *newMoved = [newParent stringByAppendingPathComponent:@"Annotations/A much deeper folder/Lesson.pdf"];
+        NSString *hiddenName = [[@".z" stringByPaddingToLength:240 withString:@"z" startingAtIndex:0] stringByAppendingPathExtension:@"pdf"];
+        NSString *hidden = [parent stringByAppendingPathComponent:hiddenName];
+        NSString *newHidden = [newParent stringByAppendingPathComponent:hiddenName];
+        Write(hidden); Write(PDFAnnotationFile(hidden, docs));
+        Check(PDFMoveLibraryItem(parent, newParent, YES, docs, defaults) &&
+              ![fm fileExistsAtPath:PDFAnnotationFile(moved, docs)] &&
+              [fm fileExistsAtPath:PDFAnnotationFile(newMoved, docs)], "folder rename relocates bounded sidecars");
+        Check([fm fileExistsAtPath:newHidden] && ![fm fileExistsAtPath:PDFAnnotationFile(hidden, docs)] &&
+              [fm fileExistsAtPath:PDFAnnotationFile(newHidden, docs)], "folder rename relocates hidden notebooks' bounded sidecars");
+        Write(PDFAnnotationFile(newHidden, docs));
+        NSString *longPDF = [newParent stringByAppendingPathComponent:[[@"z" stringByPaddingToLength:240 withString:@"z" startingAtIndex:0] stringByAppendingPathExtension:@"pdf"]];
+        Write(longPDF); Write(PDFAnnotationFile(longPDF, docs));
+        Check(PDFDeleteLibraryItem(newParent, YES, docs, defaults, NULL) &&
+              ![fm fileExistsAtPath:PDFAnnotationFile(longPDF, docs)], "folder deletion removes bounded sidecars");
+        Check(![fm fileExistsAtPath:PDFAnnotationFile(newHidden, docs)], "folder deletion removes hidden notebooks' bounded sidecars");
+        [fm removeItemAtPath:docs error:NULL];
+        [defaults removeObjectForKey:@"annotationKeysPercentEscapedV1"];
+        [defaults removeObjectForKey:@"annotationFilenamesBoundedV1"];
+    }
     printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }
