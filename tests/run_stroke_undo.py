@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-source = (ROOT / "src/Models.m").read_text()
+source = (ROOT / "src/Models.m").read_text().split("@implementation AnnotationStore", 1)[1]
 names = [
     "deepCopyStrokes", "deepCopyNotes", "pushEditAction", "pushUndoForPage", "strokesForPage",
     "addStroke", "replaceStrokes", "clearPage", "hasAnnotations", "swapAnnotationsForDocumentEdit",

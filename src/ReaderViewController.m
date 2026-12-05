@@ -1960,12 +1960,12 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     PDFCancelToken *token = [[PDFCancelToken alloc] init];
     _exportCancelToken = token;
     PDFDoc *doc = _doc;
-    AnnotationStore *store = _store;
+    PDFAnnotationSnapshot *snapshot = [_store exportSnapshot];
 
     __weak typeof(self) weakSelf = self;
     dispatch_async([PDFDoc utilityQueue], ^{
         NSError *err = nil;
-        BOOL ok = [doc exportAnnotatedPDFToPath:destPath store:store cancelToken:token progress:^(float progress) {
+        BOOL ok = [doc exportAnnotatedPDFToPath:destPath snapshot:snapshot cancelToken:token progress:^(float progress) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(self) sSelf = weakSelf;
                 if (!sSelf || sSelf->_exportCancelToken != token) return;

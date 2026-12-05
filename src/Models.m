@@ -11,6 +11,30 @@ static inline CGFloat PDFSafeFloat(CGFloat v, CGFloat fallback, CGFloat minVal, 
     return v;
 }
 
+static CGFloat PDFScalarFloat(id value, CGFloat fallback) {
+    if ([value isKindOfClass:[NSNumber class]]) return [value floatValue];
+    if ([value isKindOfClass:[NSString class]]) {
+        NSScanner *scanner = [NSScanner scannerWithString:value];
+        float number;
+        if ([scanner scanFloat:&number] && scanner.isAtEnd) return number;
+    }
+    return fallback;
+}
+
+static NSInteger PDFScalarInteger(id value, NSInteger fallback) {
+    if ([value isKindOfClass:[NSNumber class]]) {
+        double number = [value doubleValue];
+        if (isfinite(number) && number >= (double)NSIntegerMin && number < (double)NSIntegerMax &&
+            trunc(number) == number) return [value integerValue];
+    }
+    if ([value isKindOfClass:[NSString class]]) {
+        NSScanner *scanner = [NSScanner scannerWithString:value];
+        NSInteger number;
+        if ([scanner scanInteger:&number] && scanner.isAtEnd && number < NSIntegerMax) return number;
+    }
+    return fallback;
+}
+
 static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat *outB) {
     CGFloat r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
     if (color && [color getRed:&r green:&g blue:&b alpha:&a]) {
@@ -148,16 +172,16 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 + (instancetype)fromDictionary:(NSDictionary *)dict {
     if (![dict isKindOfClass:[NSDictionary class]]) return nil;
     Stroke *s = [[Stroke alloc] init];
-    NSInteger k = [dict[@"k"] integerValue];
+    NSInteger k = PDFScalarInteger(dict[@"k"], StrokeKindPen);
     s.kind = (k == StrokeKindMarker) ? StrokeKindMarker : StrokeKindPen;
 
     if (dict[@"r"] != nil) {
-        CGFloat r = PDFSafeFloat([dict[@"r"] floatValue], 0.0f, 0.0f, 1.0f);
-        CGFloat g = PDFSafeFloat([dict[@"g"] floatValue], 0.0f, 0.0f, 1.0f);
-        CGFloat b = PDFSafeFloat([dict[@"b"] floatValue], 0.0f, 0.0f, 1.0f);
+        CGFloat r = PDFSafeFloat(PDFScalarFloat(dict[@"r"], 0), 0.0f, 0.0f, 1.0f);
+        CGFloat g = PDFSafeFloat(PDFScalarFloat(dict[@"g"], 0), 0.0f, 0.0f, 1.0f);
+        CGFloat b = PDFSafeFloat(PDFScalarFloat(dict[@"b"], 0), 0.0f, 0.0f, 1.0f);
         s.color = [UIColor colorWithRed:r green:g blue:b alpha:1.0f];
     } else {
-        NSInteger c = [dict[@"c"] integerValue];
+        NSInteger c = PDFScalarInteger(dict[@"c"], 0);
         s.color = (c == 1) ? [UIColor colorWithRed:0.85f green:0.10f blue:0.10f alpha:1.0f]
                 : (c == 2) ? [UIColor colorWithRed:0.10f green:0.35f blue:0.95f alpha:1.0f]
                 : (c == 3) ? [UIColor colorWithRed:0.95f green:0.80f blue:0.05f alpha:1.0f]
@@ -165,7 +189,7 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
                            : [UIColor blackColor];
     }
 
-    CGFloat wf = [dict[@"w"] floatValue];
+    CGFloat wf = PDFScalarFloat(dict[@"w"], 0);
     if (!isfinite(wf) || wf <= 0.0f) {
         wf = (s.kind == StrokeKindMarker) ? 0.03f : 0.004f;
     }
@@ -175,14 +199,14 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
     if ([rawPts isKindOfClass:[NSArray class]]) {
         for (id item in rawPts) {
             if ([item isKindOfClass:[NSDictionary class]]) {
-                CGFloat x = [item[@"x"] floatValue];
-                CGFloat y = [item[@"y"] floatValue];
+                CGFloat x = PDFScalarFloat(item[@"x"], NAN);
+                CGFloat y = PDFScalarFloat(item[@"y"], NAN);
                 if (isfinite(x) && isfinite(y)) {
                     [s addNormalizedPoint:CGPointMake(x, y)];
                 }
             } else if ([item isKindOfClass:[NSArray class]] && [item count] >= 2) {
-                CGFloat x = [item[0] floatValue];
-                CGFloat y = [item[1] floatValue];
+                CGFloat x = PDFScalarFloat(item[0], NAN);
+                CGFloat y = PDFScalarFloat(item[1], NAN);
                 if (isfinite(x) && isfinite(y)) {
                     [s addNormalizedPoint:CGPointMake(x, y)];
                 }
@@ -298,17 +322,17 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
     if ([dict[@"id"] isKindOfClass:[NSString class]] && [dict[@"id"] length] > 0) {
         n.identifier = dict[@"id"];
     }
-    n.normalizedPosition = CGPointMake(PDFSafeFloat([dict[@"x"] floatValue], 0.15f, 0.01f, 0.98f),
-                                       PDFSafeFloat([dict[@"y"] floatValue], 0.15f, 0.01f, 0.98f));
+    n.normalizedPosition = CGPointMake(PDFSafeFloat(PDFScalarFloat(dict[@"x"], 0.15f), 0.15f, 0.01f, 0.98f),
+                                       PDFSafeFloat(PDFScalarFloat(dict[@"y"], 0.15f), 0.15f, 0.01f, 0.98f));
     n.text = [dict[@"text"] isKindOfClass:[NSString class]] ? dict[@"text"] : @"";
     if (dict[@"r"] != nil) {
-        CGFloat r = PDFSafeFloat([dict[@"r"] floatValue], 0.98f, 0.0f, 1.0f);
-        CGFloat g = PDFSafeFloat([dict[@"g"] floatValue], 0.84f, 0.0f, 1.0f);
-        CGFloat b = PDFSafeFloat([dict[@"b"] floatValue], 0.25f, 0.0f, 1.0f);
+        CGFloat r = PDFSafeFloat(PDFScalarFloat(dict[@"r"], 0.98f), 0.98f, 0.0f, 1.0f);
+        CGFloat g = PDFSafeFloat(PDFScalarFloat(dict[@"g"], 0.84f), 0.84f, 0.0f, 1.0f);
+        CGFloat b = PDFSafeFloat(PDFScalarFloat(dict[@"b"], 0.25f), 0.25f, 0.0f, 1.0f);
         n.color = [UIColor colorWithRed:r green:g blue:b alpha:1.0f];
     }
     if (dict[@"size"] != nil) {
-        n.fontSize = PDFSafeFloat([dict[@"size"] floatValue], 14.0f, 9.0f, 32.0f);
+        n.fontSize = PDFSafeFloat(PDFScalarFloat(dict[@"size"], 14.0f), 14.0f, 9.0f, 32.0f);
     }
     return n;
 }
@@ -456,6 +480,21 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 
 #pragma mark - AnnotationStore
 
+@interface PDFAnnotationSnapshot ()
+@property (nonatomic, copy) NSDictionary<NSString *, NSArray<Stroke *> *> *strokes;
+@property (nonatomic, copy) NSDictionary<NSString *, NSArray<TextNote *> *> *notes;
+@end
+
+@implementation PDFAnnotationSnapshot
+- (NSArray<Stroke *> *)strokesForPage:(NSInteger)pageIndex {
+    return self.strokes[[NSString stringWithFormat:@"%ld", (long)pageIndex]] ?: @[];
+}
+
+- (NSArray<TextNote *> *)notesForPage:(NSInteger)pageIndex {
+    return self.notes[[NSString stringWithFormat:@"%ld", (long)pageIndex]] ?: @[];
+}
+@end
+
 static const NSUInteger kMaxUndoSteps = 45;
 
 @implementation AnnotationStore {
@@ -500,13 +539,13 @@ static const NSUInteger kMaxUndoSteps = 45;
 
 + (NSInteger)savedLastPageForPDFPath:(NSString *)pdfPath {
     NSString *key = [NSString stringWithFormat:@"lastPage.%@", [self annotationKeyForPDFPath:pdfPath]];
-    NSNumber *savedPage = [[NSUserDefaults standardUserDefaults] objectForKey:key];
-    if (savedPage) return savedPage.integerValue;
+    NSInteger savedPage = PDFScalarInteger([[NSUserDefaults standardUserDefaults] objectForKey:key], -1);
+    if (savedPage >= 0) return savedPage;
     NSString *path = [self annotationFilePathForPDFPath:pdfPath];
     if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
         NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:path];
         if ([dict isKindOfClass:[NSDictionary class]] && dict[@"lastPage"] != nil) {
-            return [dict[@"lastPage"] integerValue];
+            return MAX(0, PDFScalarInteger(dict[@"lastPage"], -1));
         }
     }
     return 0;
@@ -578,8 +617,8 @@ static const NSUInteger kMaxUndoSteps = 45;
     }
 
     NSString *defKey = [NSString stringWithFormat:@"lastPage.%@", _annotationKey];
-    NSNumber *preferredPage = [[NSUserDefaults standardUserDefaults] objectForKey:defKey];
-    _lastPageIndex = preferredPage.integerValue;
+    NSInteger preferredPage = PDFScalarInteger([[NSUserDefaults standardUserDefaults] objectForKey:defKey], -1);
+    _lastPageIndex = MAX(0, preferredPage);
 
     if (!data) return;
 
@@ -594,19 +633,22 @@ static const NSUInteger kMaxUndoSteps = 45;
     if ([root isKindOfClass:[NSDictionary class]]) {
         NSDictionary *dict = (NSDictionary *)root;
         // Page changes update preferences immediately; a sidecar may be older.
-        if (!preferredPage && dict[@"lastPage"] != nil) {
-            _lastPageIndex = [dict[@"lastPage"] integerValue];
+        NSInteger sidecarPage = PDFScalarInteger(dict[@"lastPage"], -1);
+        if (preferredPage < 0 && sidecarPage >= 0) {
+            _lastPageIndex = sidecarPage;
             [[NSUserDefaults standardUserDefaults] setInteger:_lastPageIndex forKey:defKey];
         }
         if ([dict[@"bookmarks"] isKindOfClass:[NSArray class]]) {
             for (id num in dict[@"bookmarks"]) {
-                NSInteger idx = [num integerValue];
+                NSInteger idx = PDFScalarInteger(num, -1);
                 if (idx >= 0) [_bookmarks addIndex:(NSUInteger)idx];
             }
         }
         if ([dict[@"notes"] isKindOfClass:[NSDictionary class]]) {
             NSDictionary *notesMap = dict[@"notes"];
             for (id k in notesMap) {
+                NSInteger page = PDFScalarInteger(k, -1);
+                if (page < 0) continue;
                 NSArray *arr = notesMap[k];
                 if ([arr isKindOfClass:[NSArray class]]) {
                     NSMutableArray<TextNote *> *parsedNotes = [NSMutableArray array];
@@ -615,7 +657,7 @@ static const NSUInteger kMaxUndoSteps = 45;
                         if (note) [parsedNotes addObject:note];
                     }
                     if (parsedNotes.count > 0) {
-                        _notesByPage[[NSString stringWithFormat:@"%ld", (long)[k integerValue]]] = parsedNotes;
+                        _notesByPage[[NSString stringWithFormat:@"%ld", (long)page]] = parsedNotes;
                     }
                 }
             }
@@ -623,12 +665,11 @@ static const NSUInteger kMaxUndoSteps = 45;
 
         NSDictionary *pagesSrc = [dict[@"pages"] isKindOfClass:[NSDictionary class]] ? dict[@"pages"] : dict;
         for (id k in pagesSrc) {
-            if ([k isEqual:@"v"] || [k isEqual:@"pages"] || [k isEqual:@"notes"] || [k isEqual:@"bookmarks"] || [k isEqual:@"lastPage"]) {
-                continue;
-            }
+            NSInteger page = PDFScalarInteger(k, -1);
+            if (page < 0) continue;
             id val = pagesSrc[k];
             if ([val isKindOfClass:[NSArray class]]) {
-                rawPages[[NSString stringWithFormat:@"%ld", (long)[k integerValue]]] = val;
+                rawPages[[NSString stringWithFormat:@"%ld", (long)page]] = val;
             }
         }
     } else if ([root isKindOfClass:[NSArray class]]) {
@@ -661,7 +702,8 @@ static const NSUInteger kMaxUndoSteps = 45;
                     grouped[[NSString stringWithFormat:@"%ld", (long)i]] = [item mutableCopy];
                 } else if ([item isKindOfClass:[NSDictionary class]]) {
                     id pObj = item[@"p"] ?: item[@"page"];
-                    NSInteger p = pObj ? [pObj integerValue] : 0;
+                    NSInteger p = PDFScalarInteger(pObj, pObj ? NSNotFound : 0);
+                    if (p == NSNotFound) continue;
                     NSString *pk = [NSString stringWithFormat:@"%ld", (long)MAX(0, p)];
                     if (!grouped[pk]) grouped[pk] = [NSMutableArray array];
                     [grouped[pk] addObject:item];
@@ -728,6 +770,17 @@ static const NSUInteger kMaxUndoSteps = 45;
 }
 
 #pragma mark - Strokes API
+
+- (PDFAnnotationSnapshot *)exportSnapshot {
+    PDFAnnotationSnapshot *snapshot = [[PDFAnnotationSnapshot alloc] init];
+    NSMutableDictionary *strokes = [NSMutableDictionary dictionaryWithCapacity:_strokesByPage.count];
+    for (NSString *key in _strokesByPage) strokes[key] = [_strokesByPage[key] copy];
+    snapshot.strokes = strokes;
+    NSMutableDictionary *notes = [NSMutableDictionary dictionaryWithCapacity:_notesByPage.count];
+    for (NSString *key in _notesByPage) notes[key] = [[self class] deepCopyNotes:_notesByPage[key]];
+    snapshot.notes = notes;
+    return snapshot;
+}
 
 - (NSArray<Stroke *> *)strokesForPage:(NSInteger)pageIndex {
     NSString *pk = [NSString stringWithFormat:@"%ld", (long)pageIndex];
