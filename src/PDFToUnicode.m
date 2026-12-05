@@ -114,6 +114,19 @@ static NSString *Destination(PDFUnicodeRange *range, uint64_t code) {
     return [[NSString alloc] initWithData:data encoding:NSUTF16BigEndianStringEncoding];
 }
 
+static unichar PDFDocCharacter(uint8_t byte) {
+    static const unichar accents[] = {0x02D8, 0x02C7, 0x02C6, 0x02D9, 0x02DD, 0x02DB, 0x02DA, 0x02DC};
+    static const unichar symbols[] = {
+        0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192, 0x2044,
+        0x2039, 0x203A, 0x2212, 0x2030, 0x201E, 0x201C, 0x201D, 0x2018,
+        0x2019, 0x201A, 0x2122, 0xFB01, 0xFB02, 0x0141, 0x0152, 0x0160,
+        0x0178, 0x017D, 0x0131, 0x0142, 0x0153, 0x0161, 0x017E
+    };
+    if (byte >= 0x18 && byte <= 0x1F) return accents[byte - 0x18];
+    if (byte >= 0x80 && byte <= 0x9E) return symbols[byte - 0x80];
+    return byte == 0xA0 ? 0x20AC : byte;
+}
+
 @implementation PDFToUnicode
 - (instancetype)initWithCMapData:(NSData *)data {
     if (!data.length || data.length > 4 * 1024 * 1024) return nil;
@@ -178,7 +191,7 @@ static NSString *Destination(PDFUnicodeRange *range, uint64_t code) {
             }
             if (text) [decoded appendString:text];
             else if (consumed > 1) [decoded appendString:@"\uFFFD"];
-            else [decoded appendFormat:@"%C", (unichar)bytes[i]];
+            else [decoded appendFormat:@"%C", PDFDocCharacter(bytes[i])];
             i += MAX(1, consumed);
         }
     }

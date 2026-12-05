@@ -20,6 +20,15 @@ int main(void) {
             fprintf(stderr, "FAIL: rejected reversed ToUnicode range\n");
             return 1;
         }
+        NSString *partialCMap = @"1 begincodespacerange <00> <FF> endcodespacerange "
+                                "1 beginbfchar <41> <0058> endbfchar";
+        PDFToUnicode *partial = [[PDFToUnicode alloc] initWithCMapData:[partialCMap dataUsingEncoding:NSASCIIStringEncoding]];
+        const uint8_t partialBytes[] = {0x41, 0x80, 0x83, 0xA0, 0x18, 0xE9};
+        if (![[partial decodeBytes:partialBytes length:sizeof(partialBytes)] isEqualToString:@"X•…€˘é"]) {
+            fprintf(stderr, "FAIL: unmapped single-byte codes in a partial CMap use PDFDocEncoding\n");
+            return 1;
+        }
+        printf("PASS partial ToUnicode map keeps PDFDocEncoding for unmapped bytes\n");
         printf("PASS ToUnicode mixed widths, ligature, surrogate, ranges, and invalid map\n");
     }
     return 0;
