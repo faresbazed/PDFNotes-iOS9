@@ -31,8 +31,8 @@ static NSArray<NSString *> *PDFsInDirectory(NSString *directory, BOOL libraryRoo
     NSString *relative;
     while ((relative = [enumerator nextObject])) {
         NSString *first = [[relative pathComponents] firstObject];
-        if ((libraryRoot && ([first isEqualToString:@"Annotations"] || [first isEqualToString:@"Inbox"])) ||
-            [[relative lastPathComponent] hasPrefix:@"."]) {
+        if (libraryRoot && ([first isEqualToString:@"Annotations"] || [first isEqualToString:@"Inbox"] ||
+                            [[relative lastPathComponent] hasPrefix:@"."])) {
             [enumerator skipDescendents];
             continue;
         }

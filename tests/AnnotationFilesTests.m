@@ -163,13 +163,21 @@ int main(void) {
               [fm fileExistsAtPath:PDFAnnotationFile(moved, docs)], "moving beyond the component limit preserves the sidecar");
         NSString *newParent = [docs stringByAppendingPathComponent:@"Short"];
         NSString *newMoved = [newParent stringByAppendingPathComponent:@"Annotations/A much deeper folder/Lesson.pdf"];
+        NSString *hiddenName = [[@".z" stringByPaddingToLength:240 withString:@"z" startingAtIndex:0] stringByAppendingPathExtension:@"pdf"];
+        NSString *hidden = [parent stringByAppendingPathComponent:hiddenName];
+        NSString *newHidden = [newParent stringByAppendingPathComponent:hiddenName];
+        Write(hidden); Write(PDFAnnotationFile(hidden, docs));
         Check(PDFMoveLibraryItem(parent, newParent, YES, docs, defaults) &&
               ![fm fileExistsAtPath:PDFAnnotationFile(moved, docs)] &&
               [fm fileExistsAtPath:PDFAnnotationFile(newMoved, docs)], "folder rename relocates bounded sidecars");
+        Check([fm fileExistsAtPath:newHidden] && ![fm fileExistsAtPath:PDFAnnotationFile(hidden, docs)] &&
+              [fm fileExistsAtPath:PDFAnnotationFile(newHidden, docs)], "folder rename relocates hidden notebooks' bounded sidecars");
+        Write(PDFAnnotationFile(newHidden, docs));
         NSString *longPDF = [newParent stringByAppendingPathComponent:[[@"z" stringByPaddingToLength:240 withString:@"z" startingAtIndex:0] stringByAppendingPathExtension:@"pdf"]];
         Write(longPDF); Write(PDFAnnotationFile(longPDF, docs));
         Check(PDFDeleteLibraryItem(newParent, YES, docs, defaults, NULL) &&
               ![fm fileExistsAtPath:PDFAnnotationFile(longPDF, docs)], "folder deletion removes bounded sidecars");
+        Check(![fm fileExistsAtPath:PDFAnnotationFile(newHidden, docs)], "folder deletion removes hidden notebooks' bounded sidecars");
         [fm removeItemAtPath:docs error:NULL];
         [defaults removeObjectForKey:@"annotationKeysPercentEscapedV1"];
         [defaults removeObjectForKey:@"annotationFilenamesBoundedV1"];
