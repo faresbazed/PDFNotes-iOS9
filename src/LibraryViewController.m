@@ -1,4 +1,6 @@
 #import "LibraryViewController.h"
+#import "AppDelegate.h"
+#import "AppUpdater.h"
 #import "ReaderViewController.h"
 #import "Models.h"
 #import "PDFDoc.h"
@@ -409,6 +411,12 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [ac addAction:[UIAlertAction actionWithTitle:@"Back Up Library…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf showBackupOptions:sender];
     }]];
+    if ([self isRootLibrary]) {
+        [ac addAction:[UIAlertAction actionWithTitle:@"Check for Updates…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
+            [app.updater checkFrom:weakSelf sender:sender];
+        }]];
+    }
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
     ac.popoverPresentationController.barButtonItem = sender;

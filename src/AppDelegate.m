@@ -1,4 +1,5 @@
 #import "AppDelegate.h"
+#import "AppUpdater.h"
 #import "LibraryViewController.h"
 #import "LibraryFiles.h"
 #import "Models.h"
@@ -7,6 +8,7 @@
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     [AnnotationStore migrateLegacyAnnotationKeysIfNeeded];
+    self.updater = [[PDFAppUpdater alloc] init];
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.library = [[LibraryViewController alloc] init];
     self.nav = [[UINavigationController alloc] initWithRootViewController:self.library];
@@ -31,8 +33,12 @@
     return [self handleIncomingURL:url];
 }
 
+- (void)application:(UIApplication *)application didRegisterUserNotificationSettings:(UIUserNotificationSettings *)settings {
+    [self.updater notificationSettingsRegistered:settings];
+}
+
 - (BOOL)handleIncomingURL:(NSURL *)url {
-    if (!url || !url.isFileURL) return NO;
+    if (self.updater.isInstalling || !url || !url.isFileURL) return NO;
     if (![[NSFileManager defaultManager] fileExistsAtPath:url.path]) return NO;
     NSError *error = nil;
     NSString *finalPath = PDFImportDocument(url.path, [AnnotationStore documentsDirectory], &error);
