@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "PDFRasterSize.h"
+#import "PDFNoteExportLayout.h"
 #include <assert.h>
 #include <float.h>
 
@@ -25,6 +26,17 @@ static void checkRasterSizes(void) {
     assert(fit.width == 1 && fit.height == 512);
     assert(!PDFTrimSampleSize(INFINITY, 30).width && !PDFTrimSampleSize(NAN, 30).height);
     assert(!PDFTrimSampleSize(30, 0).width && !PDFTrimSampleSize(-1, 30).width);
+}
+
+static void checkNoteExportLayout(void) {
+    PDFNoteExportLayout inside = PDFNoteFitOnPage(612, 792, 190, 80, 0.5, 0.5);
+    assert(inside.x == 306 && inside.y == 396 && inside.scale == 1);
+    PDFNoteExportLayout edge = PDFNoteFitOnPage(612, 792, 190, 80, 0.98, 0.98);
+    assert(edge.x == 421 && edge.y == 711 && edge.scale == 1);
+    PDFNoteExportLayout oversized = PDFNoteFitOnPage(30, 25, 190, 800, 0.98, 0.98);
+    assert(oversized.scale > 0 && oversized.scale < 1 && oversized.x >= 1 && oversized.y >= 1);
+    assert(oversized.x + oversized.scale * 190 <= 29 && oversized.y + oversized.scale * 800 <= 24);
+    puts("PASS: exported sticky-note geometry fits page edges and oversized cards");
 }
 
 #define CGRect NSRect
@@ -108,6 +120,7 @@ static void checkRasterSizes(void) {
 int main(void) {
     @autoreleasepool {
         checkRasterSizes();
+        checkNoteExportLayout();
         ReaderHarness *r = [ReaderHarness new];
         [r updateVisiblePagesForceRender:NO];
         assert(([r->requests isEqual:@[@2, @3, @1, @4]])); // Visible before either neighbor.

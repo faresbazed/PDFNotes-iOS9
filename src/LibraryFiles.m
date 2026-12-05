@@ -71,8 +71,7 @@ BOOL PDFDuplicateDocument(NSString *sourcePath, NSString *copyName, NSString *do
 
     NSString *stagedPDF = [scratch stringByAppendingPathComponent:@"Document.pdf"];
     NSString *stagedSidecar = [scratch stringByAppendingPathComponent:@"Annotations.plist"];
-    NSString *annotations = [documents stringByAppendingPathComponent:@"Annotations"];
-    NSString *sourceSidecar = [annotations stringByAppendingPathComponent:[PDFAnnotationKey(source, documents) stringByAppendingPathExtension:@"plist"]];
+    NSString *sourceSidecar = PDFAnnotationFileForReading(source, documents);
     BOOL hasSidecar = [fm fileExistsAtPath:sourceSidecar];
     BOOL copied = (!hasSidecar || [fm copyItemAtPath:sourceSidecar toPath:stagedSidecar error:error]) &&
                   [fm copyItemAtPath:source toPath:stagedPDF error:error];
@@ -86,7 +85,7 @@ BOOL PDFDuplicateDocument(NSString *sourcePath, NSString *copyName, NSString *do
     }
     if (copied) {
         NSString *destination = PDFUniqueDestination(parent, copyName);
-        NSString *destinationSidecar = [annotations stringByAppendingPathComponent:[PDFAnnotationKey(destination, documents) stringByAppendingPathExtension:@"plist"]];
+        NSString *destinationSidecar = PDFAnnotationFile(destination, documents);
         if ([fm fileExistsAtPath:destinationSidecar]) {
             if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteFileExistsError
                                                userInfo:@{NSFilePathErrorKey: destinationSidecar}];

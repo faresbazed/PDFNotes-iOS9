@@ -101,6 +101,16 @@ int main(void) { @autoreleasepool {
           [Read(duplicateSource) isEqual:@"pdf"] && PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, NULL) &&
           [Read([docs stringByAppendingPathComponent:@"Duplicate-Copy-2.pdf"]) isEqual:@"pdf"],
           "duplicate publishes the full PDF and its sidecar without replacing a previous copy");
+    NSString *longFolder = [docs stringByAppendingPathComponent:[@"x" stringByPaddingToLength:230 withString:@"x" startingAtIndex:0]];
+    if (![fm createDirectoryAtPath:longFolder withIntermediateDirectories:NO attributes:nil error:NULL]) abort();
+    NSString *longSource = [longFolder stringByAppendingPathComponent:@"A.pdf"];
+    NSString *longCopy = [longFolder stringByAppendingPathComponent:@"A-Copy.pdf"];
+    Write(longSource, @"long-key pdf");
+    Write(PDFPriorAnnotationFile(longSource, docs), @"pre-migration notes");
+    Check(PDFDuplicateDocument(longSource, @"A-Copy.pdf", docs, NULL) &&
+          [Read(longCopy) isEqual:@"long-key pdf"] &&
+          [Read(PDFAnnotationFile(longCopy, docs)) isEqual:@"pre-migration notes"],
+          "duplicate reads a prior escaped sidecar and writes the bounded sidecar");
 
     renameDuringCopy = [docs stringByAppendingPathComponent:@"Source Folder"];
     renamedFolder = [docs stringByAppendingPathComponent:@"Renamed Folder"];
