@@ -45,6 +45,24 @@ static Stroke *MakeStroke(Class type, int points) {
     return s;
 }
 
+static void TestExportSnapshot(void) {
+    TempStore *store = [[TempStore alloc] initWithPDFPath:[documents stringByAppendingPathComponent:@"Export.pdf"]];
+    [store addStroke:MakeStroke(Stroke.class, 4) onPage:0];
+    Stroke *committed = [store strokesForPage:0].firstObject;
+    TextNote *note = [TextNote new];
+    note.text = @"Original";
+    [store saveNote:note onPage:0];
+    PDFAnnotationSnapshot *snapshot = [store exportSnapshot];
+    [store clearPage:0];
+    note.text = @"Edited";
+    [store saveNote:note onPage:0];
+    Check([snapshot strokesForPage:0].count == 1 && [snapshot strokesForPage:0].firstObject == committed &&
+          [[snapshot notesForPage:0].firstObject.text isEqualToString:@"Original"] &&
+          [snapshot notesForPage:0].firstObject != [store notesForPage:0].firstObject &&
+          ![snapshot strokesForPage:1].count && ![snapshot notesForPage:1].count,
+          "export snapshots preserve point-in-time membership without copying committed stroke geometry");
+}
+
 static void WaitForProtectedSaves(void) {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
     while ([UIApplication sharedApplication].testTaskCount && deadline.timeIntervalSinceNow > 0)
@@ -252,6 +270,7 @@ static void TestOverlongSidecar(void) {
 int main(void) { @autoreleasepool {
     documents = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     gate = [NSCondition new];
+    TestExportSnapshot();
     TestConcurrentEdits();
     TestWarmResume();
     TestRetry();

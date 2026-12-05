@@ -71,7 +71,7 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 
 // Vector PDF Export & Notebook Creation
 - (BOOL)exportAnnotatedPDFToPath:(NSString *)outputPath
-                           store:(AnnotationStore *)store
+                        snapshot:(PDFAnnotationSnapshot *)snapshot
                      cancelToken:(PDFCancelToken *)token
                         progress:(void (^)(float progress))progressBlock
                            error:(NSError **)outError;

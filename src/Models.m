@@ -456,6 +456,21 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 
 #pragma mark - AnnotationStore
 
+@interface PDFAnnotationSnapshot ()
+@property (nonatomic, copy) NSDictionary<NSString *, NSArray<Stroke *> *> *strokes;
+@property (nonatomic, copy) NSDictionary<NSString *, NSArray<TextNote *> *> *notes;
+@end
+
+@implementation PDFAnnotationSnapshot
+- (NSArray<Stroke *> *)strokesForPage:(NSInteger)pageIndex {
+    return self.strokes[[NSString stringWithFormat:@"%ld", (long)pageIndex]] ?: @[];
+}
+
+- (NSArray<TextNote *> *)notesForPage:(NSInteger)pageIndex {
+    return self.notes[[NSString stringWithFormat:@"%ld", (long)pageIndex]] ?: @[];
+}
+@end
+
 static const NSUInteger kMaxUndoSteps = 45;
 
 @implementation AnnotationStore {
@@ -728,6 +743,17 @@ static const NSUInteger kMaxUndoSteps = 45;
 }
 
 #pragma mark - Strokes API
+
+- (PDFAnnotationSnapshot *)exportSnapshot {
+    PDFAnnotationSnapshot *snapshot = [[PDFAnnotationSnapshot alloc] init];
+    NSMutableDictionary *strokes = [NSMutableDictionary dictionaryWithCapacity:_strokesByPage.count];
+    for (NSString *key in _strokesByPage) strokes[key] = [_strokesByPage[key] copy];
+    snapshot.strokes = strokes;
+    NSMutableDictionary *notes = [NSMutableDictionary dictionaryWithCapacity:_notesByPage.count];
+    for (NSString *key in _notesByPage) notes[key] = [[self class] deepCopyNotes:_notesByPage[key]];
+    snapshot.notes = notes;
+    return snapshot;
+}
 
 - (NSArray<Stroke *> *)strokesForPage:(NSInteger)pageIndex {
     NSString *pk = [NSString stringWithFormat:@"%ld", (long)pageIndex];
