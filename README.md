@@ -8,6 +8,8 @@ In the library, swipe left on a PDF or notebook and tap **Favorite**, or long-pr
 
 **Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.
 
+On a jailbroken iPad with AppSync, use **+ → Check for Updates…** in the main library. Install the first version that includes this button manually. PDF Notes checks GitHub and verifies the downloaded IPA before offering an in-place install. If the device closes PDF Notes during the update, tap its Home Screen icon or allow the reopen reminder and tap it when the update finishes. If the jailbreak does not authorize in-app installs, share the verified IPA and follow the manual steps below. Do not uninstall PDF Notes to resolve an installation error.
+
 1. **You can back up before updating, even on v4.0.** Return to the library so edits are saved. Connect and unlock the iPad, then use 3uTools’ app file sharing (or iTunes File Sharing) to open **PDF Notes → Documents**. Copy **all its contents** to a new folder on your PC, including nested folders and `Annotations`. The PDFs alone do not contain your editable handwriting, notes or bookmarks.
 2. **Check the copy before installing.** Compare the folder contents and file sizes, open a few PDFs on the PC, and check that the annotation files are present if you marked up documents. Keep this copy until you have checked the updated library.
 3. **Update over the installed app.** Use the same app identity (`com.pdfnotes.ios9`) and compatible signing. If 3uTools offers only uninstall/reinstall, asks to delete data, or reports a signing conflict, cancel rather than removing your only copy.
@@ -16,6 +18,10 @@ In the library, swipe left on a PDF or notebook and tap **Favorite**, or long-pr
 **On v4.0.1 or later**, you can also choose **Library → + → Back Up Library… → Share Library ZIP…**. Save the ZIP to a trusted destination outside PDF Notes, then open it on your computer and check it as above. For recovery, extract it and follow step 4. The ZIP and USB methods cover Documents, not preferences such as Favorites or every reading position.
 
 **Already lost the library?** Keep any older backups untouched. Check for a previous Documents export, a computer/device backup from before the update that includes PDF Notes data, or original PDFs in mail or cloud storage. Originals alone won’t recover app annotations. Without a surviving copy, PDF Notes cannot recover a deleted container.
+
+For future update releases, use a numeric tag matching the IPA's short version (for example, `v4.2`), and attach the build output as `PDFNotes.ipa` with GitHub's SHA-256 asset digest. Keep the existing app bundle identifier.
+
+For iOS 9 TLS compatibility, the updater supplements the system roots for GitHub's release hosts only: [Sectigo E46/R46](https://www.sectigo.com/knowledge-base/detail/Sectigo-Public-Intermediates-and-Roots) for `api.github.com` and `github.com`, and [ISRG Root X1](https://letsencrypt.org/certificates/) for `release-assets.githubusercontent.com`. It still checks the server's certificate chain and hostname.
 
 ## Reader navigation
 

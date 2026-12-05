@@ -62,12 +62,16 @@ echo "Compiling PDFNotes (armv7, iOS 9.0 min / 9.3 SDK)..."
     "$ROOT_DIR"/src/*.m \
     -framework UIKit \
     -framework Foundation \
+    -framework CFNetwork \
+    -framework Security \
     -framework CoreGraphics \
     -framework QuartzCore \
+    -framework MobileCoreServices \
+    -larchive \
     -o "$APP_STAGE/PDFNotes"
 
 echo "Signing PDFNotes.app with ldid..."
-"$LDID_BIN" -S "$APP_STAGE/PDFNotes"
+"$LDID_BIN" -S"$ROOT_DIR/UpdateEntitlements.plist" "$APP_STAGE/PDFNotes"
 
 echo "Packaging PDFNotes.ipa..."
 (

@@ -22,3 +22,6 @@ build/tests/reader-navigation-tests
 clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
     tests/PDFToUnicodeTests.m src/PDFToUnicode.m -o build/tests/pdf-to-unicode-tests $(gnustep-config --base-libs)
 build/tests/pdf-to-unicode-tests
+clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
+    tests/UpdateReleaseTests.m src/UpdateRelease.m -o build/tests/update-release-tests $(gnustep-config --base-libs)
+build/tests/update-release-tests
