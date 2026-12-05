@@ -5,12 +5,14 @@
 #import "PageView.h"
 #import "NavigationSheetController.h"
 #import "ReaderNavigation.h"
+#import "LibraryFavorites.h"
 #import <math.h>
 
 static NSString *const kPrefToolKey         = @"reader.tool";
 static NSString *const kPrefAutoTrimKey     = @"reader.autoTrim";
 static NSString *const kPrefThemeKey        = @"reader.theme";
 static NSString *const kPrefSnapLineKey     = @"reader.snapLine";
+static NSString *const kPrefKeepAwakeKey    = @"reader.keepAwake";
 static NSString *const kPrefPenWidthKey     = @"reader.penWidth";
 static NSString *const kPrefMarkerWidthKey  = @"reader.markerWidth";
 static NSString *const kPrefPenColorRKey    = @"reader.penR";
@@ -89,6 +91,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     BOOL _pagesReady;
     BOOL _didRestoreInitialPage;
     BOOL _isClosing;
+    BOOL _readerVisible;
+    BOOL _keptScreenAwake;
     NSInteger _displayedPageIndex;
 
     // Preferences & tool state
@@ -96,6 +100,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     BOOL _autoTrim;
     PDFReadingTheme _theme;
     BOOL _snapLines;
+    BOOL _keepAwake;
     UIColor *_penColor;
     UIColor *_markerColor;
     CGFloat _penWidthFraction;
@@ -104,6 +109,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     // Main scroll hierarchy
     UIScrollView *_scrollView;
     UIView *_contentView;
+    UITapGestureRecognizer *_undoTap;
 
     // Floating dock & buttons
     UIView *_dockContainer;
@@ -199,6 +205,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 - (void)loadUserPreferences {
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    _keepAwake = [ud boolForKey:kPrefKeepAwakeKey];
     if ([ud objectForKey:kPrefAutoTrimKey] != nil) {
         _autoTrim = [ud boolForKey:kPrefAutoTrimKey];
     } else {
@@ -301,14 +308,22 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _contentView.backgroundColor = [UIColor clearColor];
     [_scrollView addSubview:_contentView];
 
+    _undoTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleUndoTap:)];
+    _undoTap.numberOfTouchesRequired = 2;
+    _undoTap.delegate = self;
+    _undoTap.enabled = NO;
+    [_scrollView addGestureRecognizer:_undoTap];
+
     UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleReadDoubleTap:)];
     doubleTap.numberOfTapsRequired = 2;
     doubleTap.delegate = self;
+    [doubleTap requireGestureRecognizerToFail:_undoTap];
     [_scrollView addGestureRecognizer:doubleTap];
 
     UITapGestureRecognizer *singleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleReadSingleTap:)];
     singleTap.numberOfTapsRequired = 1;
     singleTap.delegate = self;
+    [singleTap requireGestureRecognizerToFail:_undoTap];
     [singleTap requireGestureRecognizerToFail:doubleTap];
     [_scrollView addGestureRecognizer:singleTap];
 
@@ -368,6 +383,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    _readerVisible = YES;
+    [self updateIdleTimer];
     _isClosing = NO;
     if (!_store && !_openToken) [self startOpeningDocument];
     [self.navigationController setNavigationBarHidden:YES animated:animated];
@@ -376,6 +393,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    _readerVisible = NO;
+    [self updateIdleTimer];
     [_hideTimer invalidate];
     _hideTimer = nil;
     [_store flushSynchronously];
@@ -388,6 +407,19 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         [_searchToken cancel];
         [_exportCancelToken cancel];
         [self.navigationController setNavigationBarHidden:NO animated:animated];
+    }
+}
+
+- (void)updateIdleTimer {
+    UIApplication *app = [UIApplication sharedApplication];
+    if (_readerVisible && _keepAwake) {
+        if (!app.idleTimerDisabled) {
+            app.idleTimerDisabled = YES;
+            _keptScreenAwake = YES;
+        }
+    } else if (_keptScreenAwake) {
+        app.idleTimerDisabled = NO;
+        _keptScreenAwake = NO;
     }
 }
 
@@ -533,6 +565,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         }
     } else {
         _didRestoreInitialPage = YES;
+        PDFSetLibraryContinueReadingPath(_pdfPath, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
         if (savedPage > 0 && savedPage < _doc.pageCount) {
             [self jumpToPage:savedPage animated:NO];
         }
@@ -1165,7 +1198,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 #pragma mark - Read Mode Tap & Double-Tap Gestures
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    if (_tool != ReaderToolScroll) return NO;
+    if (gestureRecognizer != _undoTap && _tool != ReaderToolScroll) return NO;
     UIView *hit = touch.view;
     while (hit && hit != self.view) {
         if (hit == _dockContainer || hit == _stylePanel || hit == _searchContainer ||
@@ -1176,6 +1209,12 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         hit = hit.superview;
     }
     return YES;
+}
+
+- (void)handleUndoTap:(UITapGestureRecognizer *)gr {
+    if (!_pagesReady || ![_store canUndo]) return;
+    for (PageView *pv in _loadedPages.allValues) [pv cancelActiveTouchIfNeeded];
+    [self undoTapped];
 }
 
 - (void)handleReadSingleTap:(UITapGestureRecognizer *)gr {
@@ -1404,6 +1443,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     BOOL u = [_store canUndo];
     BOOL r = [_store canRedo];
     _undoBtn.enabled = u;
+    _undoTap.enabled = u;
     _undoBtn.alpha = u ? 1.0f : 0.35f;
     _redoBtn.enabled = r;
     _redoBtn.alpha = r ? 1.0f : 0.35f;
@@ -1560,6 +1600,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     if (_panelOpen) [self setStylePanelOpen:NO animated:NO];
 
     NSString *trimTitle = _autoTrim ? @"✓ Auto-Trim White Margins (On)" : @"Auto-Trim White Margins (Off)";
+    NSString *awakeTitle = _keepAwake ? @"✓ Keep Screen Awake (On)" : @"Keep Screen Awake (Off)";
     NSString *paperTitle = (_theme == PDFReadingThemePaper) ? @"✓ Theme: Crisp Paper" : @"Theme: Crisp Paper";
     NSString *sepiaTitle = (_theme == PDFReadingThemeSepia) ? @"✓ Theme: Warm Sepia" : @"Theme: Warm Sepia";
     NSString *nightTitle = (_theme == PDFReadingThemeNight) ? @"✓ Theme: Night Dark" : @"Theme: Night Dark";
@@ -1582,6 +1623,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     }
     [ac addAction:[UIAlertAction actionWithTitle:trimTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf toggleAutoTrim];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:awakeTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf toggleKeepAwake];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:paperTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf applyTheme:PDFReadingThemePaper];
@@ -1608,6 +1652,12 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         pop.sourceRect = _optionsBtn.bounds;
     }
     [self presentViewController:ac animated:YES completion:nil];
+}
+
+- (void)toggleKeepAwake {
+    _keepAwake = !_keepAwake;
+    [[NSUserDefaults standardUserDefaults] setBool:_keepAwake forKey:kPrefKeepAwakeKey];
+    [self updateIdleTimer];
 }
 
 - (void)toggleAutoTrim {

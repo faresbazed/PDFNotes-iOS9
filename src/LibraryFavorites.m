@@ -1,6 +1,7 @@
 #import "LibraryFavorites.h"
 
 static NSString *const FavoritesKey = @"library.favoritePDFPaths";
+static NSString *const ContinueReadingKey = @"library.continueReadingPath";
 
 static BOOL VisibleRelativePath(NSString *relative) {
     if (!relative.length) return NO;
@@ -79,4 +80,38 @@ void PDFRelocateLibraryFavorites(NSString *from, NSString *to, BOOL directory, N
         if (dest) [paths addObject:[dest stringByAppendingString:[relative substringFromIndex:old.length]]];
     }
     if (![paths isEqualToSet:saved]) [defaults setObject:paths.allObjects forKey:FavoritesKey];
+}
+
+static NSString *ContinueReadingEntry(NSString *documents, NSUserDefaults *defaults) {
+    NSString *relative = [defaults stringForKey:ContinueReadingKey];
+    if (!VisibleRelativePath(relative) || ![relative.pathExtension.lowercaseString isEqualToString:@"pdf"]) return nil;
+    return RelativeEntry([documents stringByAppendingPathComponent:relative], documents, nil);
+}
+
+NSString *PDFLibraryContinueReadingPath(NSString *documents, NSUserDefaults *defaults) {
+    NSString *relative = ContinueReadingEntry(documents, defaults);
+    if (!relative) return nil;
+    NSString *path = [documents stringByAppendingPathComponent:relative];
+    NSDictionary *attrs = PDFVisibleLibraryTargetAttributes(path, documents);
+    return [[attrs fileType] isEqualToString:NSFileTypeRegular] ? path : nil;
+}
+
+void PDFSetLibraryContinueReadingPath(NSString *path, NSString *documents, NSUserDefaults *defaults) {
+    NSString *relative = RelativeEntry(path, documents, nil);
+    if ([relative.pathExtension.lowercaseString isEqualToString:@"pdf"] &&
+        [[PDFVisibleLibraryTargetAttributes(path, documents) fileType] isEqualToString:NSFileTypeRegular]) {
+        [defaults setObject:relative forKey:ContinueReadingKey];
+    }
+}
+
+void PDFRelocateLibraryContinueReadingPath(NSString *from, NSString *to, BOOL directory, NSString *documents, NSUserDefaults *defaults) {
+    NSString *saved = ContinueReadingEntry(documents, defaults);
+    NSString *old = RelativeEntry(from, documents, nil);
+    if (!saved || !old) return;
+    NSString *prefix = [old stringByAppendingString:@"/"];
+    if (!(directory ? [saved hasPrefix:prefix] : [saved isEqualToString:old])) return;
+    [defaults removeObjectForKey:ContinueReadingKey];
+    if (to) {
+        PDFSetLibraryContinueReadingPath([to stringByAppendingString:[saved substringFromIndex:old.length]], documents, defaults);
+    }
 }

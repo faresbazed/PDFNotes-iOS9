@@ -89,6 +89,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     UISearchBar *_searchBar;
     UIRefreshControl *_refreshControl;
     UILabel *_emptyLabel;
+    UIBarButtonItem *_continueReadingButton;
 
     NSMutableArray<PDFLibraryItem *> *_allItems;
     NSMutableArray<PDFLibraryItem *> *_filteredItems;
@@ -142,10 +143,15 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
     self.title = [self isRootLibrary] ? @"PDF Notes" : [_directoryPath lastPathComponent];
     if ([self isRootLibrary]) {
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Favorites"
-                                                                               style:UIBarButtonItemStylePlain
-                                                                              target:self
-                                                                              action:@selector(toggleFavoritesView:)];
+        UIBarButtonItem *favoritesButton = [[UIBarButtonItem alloc] initWithTitle:@"Favorites"
+                                                                           style:UIBarButtonItemStylePlain
+                                                                          target:self
+                                                                          action:@selector(toggleFavoritesView:)];
+        _continueReadingButton = [[UIBarButtonItem alloc] initWithTitle:@"Continue Reading"
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(continueReadingTapped)];
+        self.navigationItem.leftBarButtonItems = @[ favoritesButton, _continueReadingButton ];
     }
 
     UIBarButtonItem *addBtn = [[UIBarButtonItem alloc] initWithImage:PDFIconPlus()
@@ -200,6 +206,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _visible = YES;
     [self.navigationController setNavigationBarHidden:NO animated:animated];
     [self sweepInboxIfNeeded];
+    [self updateContinueReadingButton];
     [self reloadFiles];
 }
 
@@ -220,11 +227,13 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 - (void)appDidBecomeActive {
     if (!_visible) return;
     [self sweepInboxIfNeeded];
+    [self updateContinueReadingButton];
     [self reloadFiles];
 }
 
 - (void)pullToRefreshTriggered {
     [self sweepInboxIfNeeded];
+    [self updateContinueReadingButton];
     [self reloadFiles];
 }
 
@@ -693,6 +702,30 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [self.navigationController pushViewController:reader animated:YES];
 }
 
+- (void)updateContinueReadingButton {
+    if (!_continueReadingButton) return;
+    _continueReadingButton.enabled = PDFLibraryContinueReadingPath([AnnotationStore documentsDirectory],
+                                                                  [NSUserDefaults standardUserDefaults]) != nil;
+}
+
+- (void)continueReadingTapped {
+    NSString *path = PDFLibraryContinueReadingPath([AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
+    if (path) {
+        [_searchBar resignFirstResponder];
+        [self openFileAtPath:path];
+    } else {
+        _continueReadingButton.enabled = NO;
+    }
+}
+
+- (void)relocateLibraryPreferencesFromPath:(NSString *)from toPath:(NSString *)to isDirectory:(BOOL)isDirectory {
+    NSString *documents = [AnnotationStore documentsDirectory];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    PDFRelocateLibraryFavorites(from, to, isDirectory, documents, defaults);
+    PDFRelocateLibraryContinueReadingPath(from, to, isDirectory, documents, defaults);
+    [self updateContinueReadingButton];
+}
+
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
     return YES;
 }
@@ -811,7 +844,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [sSelf->_coverCache removeObjectForKey:item.fullPath];
         [sSelf->_pageCountCache removeObjectForKey:item.fullPath];
         if (![[NSFileManager defaultManager] fileExistsAtPath:item.fullPath]) {
-            PDFRelocateLibraryFavorites(item.fullPath, nil, item.isDirectory, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
+            [sSelf relocateLibraryPreferencesFromPath:item.fullPath toPath:nil isDirectory:item.isDirectory];
         }
         [sSelf reloadFiles];
     }]];
@@ -855,7 +888,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         }
 
         if ([AnnotationStore moveLibraryItemFromPath:item.fullPath toPath:newPath isDirectory:item.isDirectory]) {
-            PDFRelocateLibraryFavorites(item.fullPath, newPath, item.isDirectory, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
+            [sSelf relocateLibraryPreferencesFromPath:item.fullPath toPath:newPath isDirectory:item.isDirectory];
             [sSelf reloadFiles];
         }
     }]];
@@ -921,7 +954,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             NSString *targetDir = dest[@"path"];
             NSString *newPath = PDFUniqueDestination(targetDir, [item.fullPath lastPathComponent]);
             if ([AnnotationStore moveLibraryItemFromPath:item.fullPath toPath:newPath isDirectory:NO]) {
-                PDFRelocateLibraryFavorites(item.fullPath, newPath, NO, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
+                [sSelf relocateLibraryPreferencesFromPath:item.fullPath toPath:newPath isDirectory:NO];
                 [sSelf reloadFiles];
             }
         }]];
