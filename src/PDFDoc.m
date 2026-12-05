@@ -321,6 +321,14 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     return result;
 }
 
+- (void)preparePageSizesWithCancelToken:(PDFCancelToken *)token {
+    for (NSInteger i = 0; i < _pageCount && !token.isCancelled; i++) {
+        @autoreleasepool {
+            [self pageSizeAtIndex:i];
+        }
+    }
+}
+
 - (CGRect)trimAtIndex:(NSInteger)index {
     if (index < 0) return CGRectMake(0.0f, 0.0f, 1.0f, 1.0f);
     @synchronized (_trims) {
@@ -911,7 +919,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
 #pragma mark - Memory-Safe Streaming Vector PDF Export
 
 - (BOOL)exportAnnotatedPDFToPath:(NSString *)outputPath
-                           store:(AnnotationStore *)store
+                        snapshot:(PDFAnnotationSnapshot *)snapshot
                      cancelToken:(PDFCancelToken *)token
                         progress:(void (^)(float progress))progressBlock
                            error:(NSError **)outError {
@@ -970,7 +978,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
             [_pdfLock unlock];
 
             // 2. Overlay vector strokes with isolated GState & Multiply blend mode for highlighters
-            NSArray<Stroke *> *strokes = store ? [store strokesForPage:i] : @[];
+            NSArray<Stroke *> *strokes = [snapshot strokesForPage:i];
             for (Stroke *s in strokes) {
                 if (!ctx || s.points.count == 0) continue;
                 CGContextSaveGState(ctx);
@@ -988,7 +996,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
             }
 
             // 3. Overlay vector TextNotes
-            NSArray<TextNote *> *notes = store ? [store notesForPage:i] : @[];
+            NSArray<TextNote *> *notes = [snapshot notesForPage:i];
             for (TextNote *n in notes) {
                 if (!ctx || n.text.length == 0) continue;
                 CGContextSaveGState(ctx);

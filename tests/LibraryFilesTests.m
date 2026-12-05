@@ -1,5 +1,6 @@
 #import "AnnotationFiles.h"
 #import "LibraryFiles.h"
+#import <objc/runtime.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -14,6 +15,26 @@ static void Write(NSString *path, NSString *value) {
 static NSString *Read(NSString *path) {
     return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
 }
+
+static NSString *renameDuringCopy;
+static NSString *renamedFolder;
+static NSString *stagingFolder;
+
+@interface NSFileManager (DuplicateRenameFixture)
+- (BOOL)copyThenRenameItemAtPath:(NSString *)source toPath:(NSString *)destination error:(NSError **)error;
+@end
+
+@implementation NSFileManager (DuplicateRenameFixture)
+- (BOOL)copyThenRenameItemAtPath:(NSString *)source toPath:(NSString *)destination error:(NSError **)error {
+    BOOL copied = [self copyThenRenameItemAtPath:source toPath:destination error:error];
+    if (copied && [source isEqual:[renameDuringCopy stringByAppendingPathComponent:@"Notes.pdf"]]) {
+        stagingFolder = [[destination stringByDeletingLastPathComponent] copy];
+        if (![self moveItemAtPath:renameDuringCopy toPath:renamedFolder error:NULL] ||
+            ![self createDirectoryAtPath:renameDuringCopy withIntermediateDirectories:NO attributes:nil error:NULL]) abort();
+    }
+    return copied;
+}
+@end
 
 int main(void) { @autoreleasepool {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -60,6 +81,54 @@ int main(void) { @autoreleasepool {
     Write(noExt, @"PDF without extension");
     Check([PDFImportDocument(noExt, docs, NULL).lastPathComponent isEqual:@"Untitled.pdf"] &&
           ![fm fileExistsAtPath:noExt], "explicit Inbox handoff keeps the PDF extension fallback");
+
+    NSString *duplicateSource = [docs stringByAppendingPathComponent:@"Duplicate.pdf"];
+    NSString *duplicateNotes = [docs stringByAppendingPathComponent:@"Annotations/Duplicate.pdf.plist"];
+    NSString *duplicateCopy = [docs stringByAppendingPathComponent:@"Duplicate-Copy.pdf"];
+    NSString *duplicateCopyNotes = [docs stringByAppendingPathComponent:@"Annotations/Duplicate-Copy.pdf.plist"];
+    Write(duplicateSource, @"pdf");
+    Write(duplicateNotes, @"notes");
+    Write(duplicateCopyNotes, @"existing notes");
+    NSArray *beforeDuplicate = [fm contentsOfDirectoryAtPath:docs error:NULL];
+    NSError *duplicateError = nil;
+    Check(!PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, &duplicateError) && duplicateError &&
+          ![fm fileExistsAtPath:duplicateCopy] && [Read(duplicateCopyNotes) isEqual:@"existing notes"] &&
+          [[NSSet setWithArray:beforeDuplicate] isEqual:[NSSet setWithArray:[fm contentsOfDirectoryAtPath:docs error:NULL]]],
+          "failed duplicate preserves the destination sidecar and cleans staging");
+    [fm removeItemAtPath:duplicateCopyNotes error:NULL];
+    Check(PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, NULL) &&
+          [Read(duplicateCopy) isEqual:@"pdf"] && [Read(duplicateCopyNotes) isEqual:@"notes"] &&
+          [Read(duplicateSource) isEqual:@"pdf"] && PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, NULL) &&
+          [Read([docs stringByAppendingPathComponent:@"Duplicate-Copy-2.pdf"]) isEqual:@"pdf"],
+          "duplicate publishes the full PDF and its sidecar without replacing a previous copy");
+    NSString *longFolder = [docs stringByAppendingPathComponent:[@"x" stringByPaddingToLength:230 withString:@"x" startingAtIndex:0]];
+    if (![fm createDirectoryAtPath:longFolder withIntermediateDirectories:NO attributes:nil error:NULL]) abort();
+    NSString *longSource = [longFolder stringByAppendingPathComponent:@"A.pdf"];
+    NSString *longCopy = [longFolder stringByAppendingPathComponent:@"A-Copy.pdf"];
+    Write(longSource, @"long-key pdf");
+    Write(PDFPriorAnnotationFile(longSource, docs), @"pre-migration notes");
+    Check(PDFDuplicateDocument(longSource, @"A-Copy.pdf", docs, NULL) &&
+          [Read(longCopy) isEqual:@"long-key pdf"] &&
+          [Read(PDFAnnotationFile(longCopy, docs)) isEqual:@"pre-migration notes"],
+          "duplicate reads a prior escaped sidecar and writes the bounded sidecar");
+
+    renameDuringCopy = [docs stringByAppendingPathComponent:@"Source Folder"];
+    renamedFolder = [docs stringByAppendingPathComponent:@"Renamed Folder"];
+    if (![fm createDirectoryAtPath:renameDuringCopy withIntermediateDirectories:NO attributes:nil error:NULL]) abort();
+    NSString *movingSource = [renameDuringCopy stringByAppendingPathComponent:@"Notes.pdf"];
+    Write(movingSource, @"original");
+    Method copyMethod = class_getInstanceMethod([NSFileManager class], @selector(copyItemAtPath:toPath:error:));
+    Method renameMethod = class_getInstanceMethod([NSFileManager class], @selector(copyThenRenameItemAtPath:toPath:error:));
+    method_exchangeImplementations(copyMethod, renameMethod);
+    duplicateError = nil;
+    BOOL copiedAfterRename = PDFDuplicateDocument(movingSource, @"Notes-Copy.pdf", docs, &duplicateError);
+    method_exchangeImplementations(copyMethod, renameMethod);
+    Check(stagingFolder && !copiedAfterRename && duplicateError &&
+          ![fm fileExistsAtPath:stagingFolder] &&
+          [[fm contentsOfDirectoryAtPath:renameDuringCopy error:NULL] count] == 0 &&
+          [[fm contentsOfDirectoryAtPath:renamedFolder error:NULL] isEqual:@[@"Notes.pdf"]] &&
+          [Read([renamedFolder stringByAppendingPathComponent:@"Notes.pdf"]) isEqual:@"original"],
+          "duplicate aborts and cleans staging when its folder is renamed and replaced during the copy");
 
     NSString *folder = [docs stringByAppendingPathComponent:@"Class"];
     NSString *pdf = [folder stringByAppendingPathComponent:@"Notes.pdf"];

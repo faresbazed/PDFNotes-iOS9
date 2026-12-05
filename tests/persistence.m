@@ -45,6 +45,53 @@ static Stroke *MakeStroke(Class type, int points) {
     return s;
 }
 
+static void TestExportSnapshot(void) {
+    TempStore *store = [[TempStore alloc] initWithPDFPath:[documents stringByAppendingPathComponent:@"Export.pdf"]];
+    [store addStroke:MakeStroke(Stroke.class, 4) onPage:0];
+    Stroke *committed = [store strokesForPage:0].firstObject;
+    TextNote *note = [TextNote new];
+    note.text = @"Original";
+    [store saveNote:note onPage:0];
+    PDFAnnotationSnapshot *snapshot = [store exportSnapshot];
+    [store clearPage:0];
+    note.text = @"Edited";
+    [store saveNote:note onPage:0];
+    Check([snapshot strokesForPage:0].count == 1 && [snapshot strokesForPage:0].firstObject == committed &&
+          [[snapshot notesForPage:0].firstObject.text isEqualToString:@"Original"] &&
+          [snapshot notesForPage:0].firstObject != [store notesForPage:0].firstObject &&
+          ![snapshot strokesForPage:1].count && ![snapshot notesForPage:1].count,
+          "export snapshots preserve point-in-time membership without copying committed stroke geometry");
+}
+
+static void TestMalformedSidecar(void) {
+    NSString *pdf = [documents stringByAppendingPathComponent:@"Malformed.pdf"];
+    NSString *path = [TempStore annotationFilePathForPDFPath:pdf];
+    NSDictionary *goodPoint = @{@"x": @"0.25", @"y": @0.5};
+    NSDictionary *goodStroke = @{@"pts": @[@[@{}, @0.5], goodPoint], @"w": @{}};
+    NSDictionary *badStroke = @{@"pts": @[@{@"x": @{}, @"y": @0.5}]};
+    NSDictionary *sidecar = @{
+        @"v": @2, @"lastPage": @{}, @"bookmarks": @[@{}, @"3", @1, @"invalid"],
+        @"pages": @{@"2": @[badStroke, goodStroke], @"invalid": @[goodStroke]},
+        @"notes": @{@"2": @[@{@"text": @"Keep", @"x": @{}, @"y": @0.5, @"size": @[]}], @"invalid": @[@{}]},
+    };
+    if (![sidecar writeToFile:path atomically:YES]) abort();
+    TempStore *store = [[TempStore alloc] initWithPDFPath:pdf];
+    Stroke *stroke = [store strokesForPage:2].firstObject;
+    TextNote *note = [store notesForPage:2].firstObject;
+    Check(store.lastPageIndex == 0 && [TempStore savedLastPageForPDFPath:pdf] == 0 &&
+          store.bookmarkedPages.count == 2 && [store isPageBookmarked:1] && [store isPageBookmarked:3] &&
+          [store strokesForPage:2].count == 1 && stroke.points.count == 1 &&
+          ![store strokesForPage:0].count && ![store notesForPage:0].count &&
+          [note.text isEqualToString:@"Keep"] && note.normalizedPosition.y == 0.5 && note.fontSize == 14,
+          "mixed sidecar preserves valid marks and ignores malformed scalars, points and page keys");
+
+    NSArray *legacy = @[@{@"p": @{}, @"pts": @[goodPoint]}, @{@"page": @"4", @"pts": @[goodPoint]}];
+    if (![legacy writeToFile:path atomically:YES]) abort();
+    store = [[TempStore alloc] initWithPDFPath:pdf];
+    Check(![store strokesForPage:0].count && [store strokesForPage:4].count == 1,
+          "legacy tagged strokes skip malformed pages without dropping valid strokes");
+}
+
 static void WaitForProtectedSaves(void) {
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
     while ([UIApplication sharedApplication].testTaskCount && deadline.timeIntervalSinceNow > 0)
@@ -257,7 +304,8 @@ static void TestOverlongSidecar(void) {
     NSString *priorPath = [[legacyPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:[priorKey stringByAppendingPathExtension:@"plist"]];
     if (![fm createFileAtPath:priorPDF contents:nil attributes:nil] || ![legacy writeToFile:priorPath atomically:YES]) abort();
     TempStore *priorStore = [[TempStore alloc] initWithPDFPath:priorPDF];
-    Check([priorStore strokesForPage:0].count == 1, "older long-key sidecar can be read before migration");
+    Check([priorStore strokesForPage:0].count == 1 && [TempStore savedLastPageForPDFPath:priorPDF] == 5,
+          "older long-key sidecar ink and reading position can be read before migration");
     [priorStore addStroke:MakeStroke(Stroke.class, 2) onPage:0];
     Check([priorStore flushSynchronously], "older long-key sidecar can save to its bounded name");
     [priorStore clearPage:0];
@@ -268,6 +316,8 @@ static void TestOverlongSidecar(void) {
 int main(void) { @autoreleasepool {
     documents = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     gate = [NSCondition new];
+    TestExportSnapshot();
+    TestMalformedSidecar();
     TestConcurrentEdits();
     TestWarmResume();
     TestRetry();

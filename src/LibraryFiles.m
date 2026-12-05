@@ -1,4 +1,6 @@
 #import "LibraryFiles.h"
+#import "AnnotationFiles.h"
+#include <sys/stat.h>
 
 NSString *PDFUniqueDestination(NSString *directory, NSString *filename) {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -45,6 +47,57 @@ NSString *PDFImportDocument(NSString *sourcePath, NSString *documents, NSError *
                     [fm moveItemAtPath:staging toPath:dest error:error];
     if (!imported) [fm removeItemAtPath:staging error:NULL];
     return imported ? dest : nil;
+}
+
+BOOL PDFDuplicateDocument(NSString *sourcePath, NSString *copyName, NSString *documents, NSError **error) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *parent = [sourcePath stringByDeletingLastPathComponent];
+    struct stat originalFolder;
+    if (stat(parent.fileSystemRepresentation, &originalFolder) != 0) {
+        if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError
+                                           userInfo:@{NSFilePathErrorKey: parent}];
+        return NO;
+    }
+    NSString *source = [sourcePath stringByResolvingSymlinksInPath];
+    NSDictionary *attributes = [fm attributesOfItemAtPath:source error:error];
+    if (!attributes) return NO;
+    if (![[attributes fileType] isEqualToString:NSFileTypeRegular]) {
+        if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadUnknownError
+                                           userInfo:@{NSLocalizedDescriptionKey: @"The source is no longer a PDF file."}];
+        return NO;
+    }
+    NSString *scratch = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+    if (![fm createDirectoryAtPath:scratch withIntermediateDirectories:NO attributes:nil error:error]) return NO;
+
+    NSString *stagedPDF = [scratch stringByAppendingPathComponent:@"Document.pdf"];
+    NSString *stagedSidecar = [scratch stringByAppendingPathComponent:@"Annotations.plist"];
+    NSString *sourceSidecar = PDFAnnotationFileForReading(source, documents);
+    BOOL hasSidecar = [fm fileExistsAtPath:sourceSidecar];
+    BOOL copied = (!hasSidecar || [fm copyItemAtPath:sourceSidecar toPath:stagedSidecar error:error]) &&
+                  [fm copyItemAtPath:source toPath:stagedPDF error:error];
+    struct stat currentFolder;
+    if (copied && (stat(parent.fileSystemRepresentation, &currentFolder) != 0 ||
+                   currentFolder.st_dev != originalFolder.st_dev || currentFolder.st_ino != originalFolder.st_ino)) {
+        if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError
+                                           userInfo:@{NSFilePathErrorKey: parent,
+                                                      NSLocalizedDescriptionKey: @"The destination folder was moved or removed."}];
+        copied = NO;
+    }
+    if (copied) {
+        NSString *destination = PDFUniqueDestination(parent, copyName);
+        NSString *destinationSidecar = PDFAnnotationFile(destination, documents);
+        if ([fm fileExistsAtPath:destinationSidecar]) {
+            if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteFileExistsError
+                                               userInfo:@{NSFilePathErrorKey: destinationSidecar}];
+            copied = NO;
+        } else {
+            BOOL publishedSidecar = hasSidecar && [fm moveItemAtPath:stagedSidecar toPath:destinationSidecar error:error];
+            copied = (!hasSidecar || publishedSidecar) && [fm moveItemAtPath:stagedPDF toPath:destination error:error];
+            if (!copied && publishedSidecar) [fm removeItemAtPath:destinationSidecar error:NULL];
+        }
+    }
+    [fm removeItemAtPath:scratch error:NULL];
+    return copied;
 }
 
 void PDFImportInboxDocuments(NSString *documents) {

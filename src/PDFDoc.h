@@ -47,6 +47,7 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 - (BOOL)unlockWithPassword:(NSString *)password;
 
 - (CGSize)pageSizeAtIndex:(NSInteger)index;
+- (void)preparePageSizesWithCancelToken:(PDFCancelToken *)token;
 - (CGRect)trimAtIndex:(NSInteger)index;
 - (CGRect)trimAtIndex:(NSInteger)index autoTrim:(BOOL)autoTrim;
 
@@ -71,7 +72,7 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 
 // Vector PDF Export & Notebook Creation
 - (BOOL)exportAnnotatedPDFToPath:(NSString *)outputPath
-                           store:(AnnotationStore *)store
+                        snapshot:(PDFAnnotationSnapshot *)snapshot
                      cancelToken:(PDFCancelToken *)token
                         progress:(void (^)(float progress))progressBlock
                            error:(NSError **)outError;

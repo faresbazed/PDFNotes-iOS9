@@ -37,6 +37,11 @@ typedef NS_ENUM(NSInteger, StrokeKind) {
 
 enum { PDFEditAllPages = -1 };
 
+@interface PDFAnnotationSnapshot : NSObject
+- (NSArray<Stroke *> *)strokesForPage:(NSInteger)pageIndex;
+- (NSArray<TextNote *> *)notesForPage:(NSInteger)pageIndex;
+@end
+
 @interface AnnotationStore : NSObject
 
 @property (nonatomic, copy, readonly) NSString *pdfPath;
@@ -47,6 +52,7 @@ enum { PDFEditAllPages = -1 };
 
 // Strokes returned by the store are read-only; submit changes with the mutation methods.
 - (NSArray<Stroke *> *)strokesForPage:(NSInteger)pageIndex;
+- (PDFAnnotationSnapshot *)exportSnapshot;
 - (BOOL)hasAnnotationsOnPage:(NSInteger)pageIndex;
 - (BOOL)hasAnnotations;
 - (NSUInteger)annotatedPageCount;

@@ -1,6 +1,7 @@
 // Exercise PageView's production scheduler with stroke IDs in place of pixels.
 #import <Foundation/Foundation.h>
 #include <assert.h>
+#include <math.h>
 
 typedef NSRect CGRect;
 typedef NSSize CGSize;
@@ -8,6 +9,9 @@ typedef NSInteger PDFReadingTheme;
 typedef NSString Stroke;
 typedef NSArray UIImage;
 #define CGSizeEqualToSize NSEqualSizes
+#define CGRectEqualToRect NSEqualRects
+#define CGRectIsEmpty NSIsEmptyRect
+static CGFloat gMainScreenScale = 2;
 
 @interface PDFCancelToken : NSObject { BOOL _cancelled; }
 - (BOOL)isCancelled;
@@ -36,9 +40,13 @@ typedef NSArray UIImage;
 @end
 
 @interface PDFDoc : NSObject
+- (UIImage *)renderPage:(NSInteger)index region:(CGRect)region pixelWidth:(CGFloat)width theme:(PDFReadingTheme)theme;
 @end
 @implementation PDFDoc
 + (int)renderQueue { return 1; }
+- (UIImage *)renderPage:(NSInteger)index region:(CGRect)region pixelWidth:(CGFloat)width theme:(PDFReadingTheme)theme {
+    return @[@(width)];
+}
 @end
 
 @interface PDFWeakTimerTarget : NSObject
@@ -80,12 +88,17 @@ static UIImage *PDFRenderInkBitmap(CGSize sz, CGFloat scale, CGRect trim, PDFRea
     NSUInteger _bakedStrokeCount;
     CGSize _inkTargetSize;
     CGFloat _inkTargetScale, _inkZoomScale, _renderedPixelWidth;
+    CGFloat _requestedPixelWidth, _desiredZoomScale;
+    CGRect _requestedTrim, _renderedTrim;
+    PDFReadingTheme _requestedTheme, _renderedTheme;
     PDFReadingTheme _theme;
     PDFCancelToken *_inkRenderToken, *_pdfRenderToken;
     NSTimer *_inkBatchTimer;
     Stroke *_currentStroke;
     Surface *_inkImageView, *_imageView;
     CGRect _bounds;
+    PDFDoc *_doc;
+    NSInteger _pageIndex;
 }
 @property CGRect bounds;
 @end
@@ -97,6 +110,8 @@ static UIImage *PDFRenderInkBitmap(CGSize sz, CGFloat scale, CGRect trim, PDFRea
         _pendingInkLayers = [NSMutableArray new];
         _stagedErasedIndices = [NSMutableIndexSet new];
         _inkImageView = [Surface new];
+        _imageView = [Surface new];
+        _doc = [PDFDoc new];
         _bounds = NSMakeRect(0, 0, 100, 100);
         _inkZoomScale = 1;
     }
@@ -138,6 +153,8 @@ static void clearPage(void) {
 }
 static void releasePage(void) { [page releaseContent]; }
 static void resizePage(void) { page.bounds = NSMakeRect(0, 0, 120, 120); }
+static void restoreZoom(void) { [page renderContentWithZoomScale:2.2]; }
+static void increaseZoom(void) { [page renderContentWithZoomScale:3.0]; }
 
 int main(void) {
     @autoreleasepool {
@@ -198,6 +215,18 @@ int main(void) {
         assert(!page->_inkBatchTimer && jobs == before + 5 && !page->_inkImageView.image);
         puts("PASS: 32 rapid pen lifts, 4 bitmap jobs; idle flush, active stroke and eviction");
         puts("PASS: ink render ordering, coalescing, erase/cancel, release, resize and allocation retry");
+
+        page = [PageView new];
+        [page renderContentWithZoomScale:2.2];
+        UIImage *sharp = page->_imageView.image;
+        assert(sharp && page->_renderedPixelWidth == 440);
+        beforePublish = restoreZoom;
+        [page renderContentWithZoomScale:1.0];
+        assert(page->_imageView.image == sharp && !page->_pdfRenderToken);
+        beforePublish = increaseZoom;
+        [page renderContentWithZoomScale:1.0];
+        assert(page->_renderedPixelWidth == 600 && !page->_pdfRenderToken);
+        puts("PASS: rapid zoom changes keep the latest requested PDF bitmap");
     }
     return 0;
 }

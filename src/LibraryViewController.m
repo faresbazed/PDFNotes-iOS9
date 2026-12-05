@@ -103,6 +103,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     NSOperationQueue *_scanQueue;
     NSBlockOperation *_scan;
     BOOL _visible;
+    BOOL _duplicatingPDF;
 }
 
 - (instancetype)init {
@@ -970,17 +971,29 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 }
 
 - (void)duplicatePDFItem:(PDFLibraryItem *)item {
-    NSString *parent = [item.fullPath stringByDeletingLastPathComponent];
+    if (_duplicatingPDF) return;
+    _duplicatingPDF = YES;
+    NSString *path = item.fullPath;
     NSString *copyName = [NSString stringWithFormat:@"%@-Copy.pdf", item.name];
-    NSString *dest = PDFUniqueDestination(parent, copyName);
-    if ([[NSFileManager defaultManager] copyItemAtPath:item.fullPath toPath:dest error:NULL]) {
-        NSString *oldAnn = PDFAnnotationFileForReading(item.fullPath, [AnnotationStore documentsDirectory]);
-        NSString *newAnn = [AnnotationStore annotationFilePathForPDFPath:dest];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:oldAnn]) {
-            [[NSFileManager defaultManager] copyItemAtPath:oldAnn toPath:newAnn error:NULL];
-        }
-        [self reloadFiles];
-    }
+    NSString *documents = [AnnotationStore documentsDirectory];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSError *error = nil;
+        BOOL copied = PDFDuplicateDocument(path, copyName, documents, &error);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(self) owner = weakSelf;
+            if (!owner) return;
+            owner->_duplicatingPDF = NO;
+            if (copied) {
+                [owner reloadFiles];
+            } else if (owner->_visible && !owner.presentedViewController) {
+                UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Could Not Duplicate PDF"
+                    message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+                [owner presentViewController:alert animated:YES completion:nil];
+            }
+        });
+    });
 }
 
 @end

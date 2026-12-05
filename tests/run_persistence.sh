@@ -10,4 +10,6 @@ OUT="$ROOT/build/tests"
 mkdir -p "$OUT"
 . "$ROOT/tests/arc_model.inc" persistence
 sed -n '/^- (void)startOpeningDocument {$/,/^}$/p' "$ROOT/src/ReaderViewController.m" > "$OUT/reader-open.inc"
+sed -n '/^- (void)beginPreparingDocument {$/,/^}$/p' "$ROOT/src/ReaderViewController.m" > "$OUT/reader-preparation.inc"
+sed -n '/^- (void)preparePageSizesWithCancelToken:.* {$/,/^}$/p' "$ROOT/src/PDFDoc.m" > "$OUT/page-size-preparation.inc"
 . "$ROOT/tests/arc_model.inc" reader-open
