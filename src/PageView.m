@@ -182,6 +182,7 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
     NSMutableArray<PDFNoteBadgeView *> *_noteViews;
 
     PDFCancelToken *_pdfRenderToken;
+    CGFloat _desiredZoomScale;
     CGFloat _requestedPixelWidth;
     PDFReadingTheme _requestedTheme;
     CGRect _requestedTrim;
@@ -469,9 +470,10 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
 }
 
 - (void)renderContentWithZoomScale:(CGFloat)zoomScale {
+    CGFloat clampedZoom = MAX(1.0f, MIN(zoomScale, 3.0f));
+    _desiredZoomScale = clampedZoom;
     if (CGRectIsEmpty(self.bounds) || self.bounds.size.width < 8.0f) return;
 
-    CGFloat clampedZoom = MAX(1.0f, MIN(zoomScale, 3.0f));
     CGFloat desiredPW = MIN(2560.0f, floorf((float)(self.bounds.size.width * gMainScreenScale * clampedZoom)));
     CGRect curTrim = [self safeTrim];
     PDFReadingTheme curTheme = _theme;
@@ -481,6 +483,12 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
                     (!CGRectEqualToRect(_renderedTrim, curTrim)) ||
                     (fabs((double)(desiredPW - _renderedPixelWidth)) > 110.0);
 
+    if (_pdfRenderToken && (_requestedTheme != curTheme ||
+                            !CGRectEqualToRect(_requestedTrim, curTrim) ||
+                            fabs((double)(desiredPW - _requestedPixelWidth)) > 110.0)) {
+        [_pdfRenderToken cancel];
+        _pdfRenderToken = nil;
+    }
     if (needsPDF && !_pdfRenderToken) {
         PDFCancelToken *token = [[PDFCancelToken alloc] init];
         _pdfRenderToken = token;
@@ -500,30 +508,22 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
                 __strong typeof(self) sSelf = weakSelf;
                 if (!sSelf || sSelf->_pdfRenderToken != token || token.isCancelled) return;
                 sSelf->_pdfRenderToken = nil;
+                CGFloat latestZoom = sSelf->_desiredZoomScale;
+                CGFloat latestPW = MIN(2560.0f, floorf((float)(sSelf.bounds.size.width * gMainScreenScale * latestZoom)));
+                if (sSelf->_theme != curTheme ||
+                    !CGRectEqualToRect([sSelf safeTrim], curTrim) ||
+                    fabs((double)(latestPW - desiredPW)) > 110.0) {
+                    [sSelf renderContentWithZoomScale:latestZoom];
+                    return;
+                }
                 if (img) {
                     sSelf->_imageView.image = img;
                     sSelf->_renderedPixelWidth = desiredPW;
                     sSelf->_renderedTheme = curTheme;
                     sSelf->_renderedTrim = curTrim;
                 }
-                // Check if size/theme changed while rendering
-                CGFloat nowPW = MIN(2560.0f, floorf((float)(sSelf.bounds.size.width * gMainScreenScale * clampedZoom)));
-                if (sSelf->_theme != curTheme ||
-                    !CGRectEqualToRect([sSelf safeTrim], curTrim) ||
-                    fabs((double)(nowPW - desiredPW)) > 140.0) {
-                    [sSelf renderContentWithZoomScale:clampedZoom];
-                }
             });
         });
-    } else if (needsPDF && _pdfRenderToken &&
-               (_requestedTheme != curTheme ||
-                !CGRectEqualToRect(_requestedTrim, curTrim) ||
-                fabs((double)(desiredPW - _requestedPixelWidth)) > 110.0)) {
-        // Cancel stale in-flight render and schedule fresh one
-        [_pdfRenderToken cancel];
-        _pdfRenderToken = nil;
-        [self renderContentWithZoomScale:clampedZoom];
-        return;
     }
 
     _inkZoomScale = clampedZoom;
