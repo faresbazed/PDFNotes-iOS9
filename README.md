@@ -6,6 +6,8 @@ In the library, swipe left on a PDF or notebook and tap **Favorite**, or long-pr
 
 ## Updating with 3uTools without losing your PDFs
 
+Choose **Library → + → Check for Updates** to check GitHub for a newer release. PDF Notes also checks when opened, at most once per day, and only notifies you when an update is available. **Download** opens GitHub in Safari; installing the IPA still requires 3uTools on your computer.
+
 **Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.
 
 1. **You can back up before updating, even on v4.0.** Return to the library so edits are saved. Connect and unlock the iPad, then use 3uTools’ app file sharing (or iTunes File Sharing) to open **PDF Notes → Documents**. Copy **all its contents** to a new folder on your PC, including nested folders and `Annotations`. The PDFs alone do not contain your editable handwriting, notes or bookmarks.

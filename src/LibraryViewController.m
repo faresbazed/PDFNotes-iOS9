@@ -9,6 +9,7 @@
 #import "LibraryFavorites.h"
 #import "LibraryListing.h"
 #import "AnnotationFiles.h"
+#import "ReleaseUpdates.h"
 
 typedef NS_ENUM(NSInteger, LibrarySortOrder) {
     LibrarySortByName = 0,
@@ -17,6 +18,7 @@ typedef NS_ENUM(NSInteger, LibrarySortOrder) {
 };
 
 static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
+static NSString *const kPrefLastAutomaticUpdateCheck = @"updates.lastAutomaticCheck";
 
 @interface PDFLibraryCell : UITableViewCell
 @property (nonatomic, strong) UIImageView *coverView;
@@ -104,6 +106,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     NSBlockOperation *_scan;
     BOOL _visible;
     BOOL _duplicatingPDF;
+    __weak UIAlertController *_manualUpdateProgress;
 }
 
 - (instancetype)init {
@@ -211,6 +214,11 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [self reloadFiles];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self checkForUpdatesAutomatically];
+}
+
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     _visible = NO;
@@ -230,6 +238,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [self sweepInboxIfNeeded];
     [self updateContinueReadingButton];
     [self reloadFiles];
+    [self checkForUpdatesAutomatically];
 }
 
 - (void)pullToRefreshTriggered {
@@ -409,6 +418,11 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [ac addAction:[UIAlertAction actionWithTitle:@"Back Up Library…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf showBackupOptions:sender];
     }]];
+    if ([self isRootLibrary]) {
+        [ac addAction:[UIAlertAction actionWithTitle:@"Check for Updates" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf checkForUpdatesManually];
+        }]];
+    }
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
     ac.popoverPresentationController.barButtonItem = sender;
@@ -573,6 +587,130 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [[NSFileManager defaultManager] removeItemAtURL:zip error:NULL];
     };
     [self presentViewController:share animated:YES completion:nil];
+}
+
+#pragma mark - App Updates
+
+- (NSURLSessionDataTask *)fetchLatestRelease:(void (^)(NSDictionary *, NSString *))completion {
+    // The armv7 SDK stubs omit these classes, which are available on iOS 9.
+    Class requestClass = NSClassFromString(@"NSMutableURLRequest");
+    Class sessionClass = NSClassFromString(@"NSURLSession");
+    if (!requestClass || !sessionClass) {
+        completion(nil, @"Update checks are unavailable on this device.");
+        return nil;
+    }
+    NSURL *url = [NSURL URLWithString:@"https://api.github.com/repos/faresbazed/PDFNotes-iOS9/releases/latest"];
+    NSMutableURLRequest *request = [requestClass requestWithURL:url
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15.0];
+    [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [request setValue:@"PDFNotes-iOS9" forHTTPHeaderField:@"User-Agent"];
+    NSURLSession *session = [sessionClass sharedSession];
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:request
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSDictionary *release = nil;
+            NSString *failure = nil;
+            if (error) {
+                failure = error.localizedDescription;
+            } else {
+                NSInteger status = [response respondsToSelector:@selector(statusCode)] ?
+                    [(NSHTTPURLResponse *)response statusCode] : 0;
+                if (status != 200) {
+                    failure = [NSString stringWithFormat:@"GitHub returned HTTP %ld. Please try again later.", (long)status];
+                } else {
+                    id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+                    if ([json isKindOfClass:[NSDictionary class]]) release = json;
+                    else failure = @"GitHub did not return valid release information.";
+                }
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(release, failure); });
+        }];
+    [task resume];
+    return task;
+}
+
+- (void)checkForUpdatesAutomatically {
+    if (![self isRootLibrary] || ![self canPresentAutomaticUpdateAlert]) return;
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSTimeInterval lastCheck = [defaults doubleForKey:kPrefLastAutomaticUpdateCheck];
+    if (lastCheck > 0 && now - lastCheck < 24 * 60 * 60) return;
+    [defaults setDouble:now forKey:kPrefLastAutomaticUpdateCheck];
+
+    __weak typeof(self) weakSelf = self;
+    [self fetchLatestRelease:^(NSDictionary *release, NSString *failure) {
+        if ([weakSelf canPresentAutomaticUpdateAlert]) {
+            [weakSelf showUpdateResult:release failure:failure manual:NO];
+        }
+    }];
+}
+
+- (BOOL)canPresentAutomaticUpdateAlert {
+    return !_manualUpdateProgress && self.navigationController.topViewController == self &&
+           self.viewIfLoaded.window && !self.presentedViewController && !self.transitionCoordinator &&
+           [UIApplication sharedApplication].applicationState == UIApplicationStateActive;
+}
+
+- (void)checkForUpdatesManually {
+    if (_manualUpdateProgress) return;
+    UIAlertController *progress = [UIAlertController alertControllerWithTitle:@"Checking for Updates…"
+        message:nil preferredStyle:UIAlertControllerStyleAlert];
+    _manualUpdateProgress = progress;
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakProgress = progress;
+    __block NSURLSessionDataTask *task;
+    [progress addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        [task cancel];
+    }]];
+    [self presentViewController:progress animated:YES completion:^{
+        task = [weakSelf fetchLatestRelease:^(NSDictionary *release, NSString *failure) {
+            UIAlertController *alert = weakProgress;
+            if (!alert.presentingViewController || alert.isBeingDismissed) return;
+            [alert dismissViewControllerAnimated:YES completion:^{
+                [weakSelf showUpdateResult:release failure:failure manual:YES];
+            }];
+        }];
+    }];
+}
+
+- (void)showUpdateResult:(NSDictionary *)release failure:(NSString *)failure manual:(BOOL)manual {
+    id tag = release[@"tag_name"];
+    id installed = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSComparisonResult comparison;
+    NSString *title = nil;
+    NSString *message = nil;
+    NSURL *downloadURL = nil;
+
+    if (failure || !PDFCompareReleaseVersions(tag, installed, &comparison)) {
+        if (!manual) return;
+        title = @"Could Not Check for Updates";
+        message = failure ?: @"GitHub did not return a valid release version.";
+    } else if (comparison != NSOrderedDescending) {
+        if (!manual) return;
+        title = @"You’re up to date";
+    } else {
+        title = [NSString stringWithFormat:@"PDF Notes %@ is available", tag];
+        NSString *instructions = @"Back up your library before updating. Use 3uTools on your computer to install the IPA over the existing app.";
+        id notes = release[@"body"];
+        message = [notes isKindOfClass:[NSString class]] && [notes length] ?
+            [NSString stringWithFormat:@"%@\n\n%@", notes, instructions] : instructions;
+        downloadURL = PDFReleaseDownloadURL(release);
+        if (!downloadURL) {
+            message = [message stringByAppendingString:@"\n\nGitHub did not provide a download link."];
+        }
+    }
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    if (downloadURL) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"Later" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"Download" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [[UIApplication sharedApplication] openURL:downloadURL];
+        }]];
+    } else {
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    }
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (NSString *)sanitizeFilename:(NSString *)input {
