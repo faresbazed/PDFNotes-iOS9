@@ -2,6 +2,15 @@
 
 NSString *const PDFUpdateReleaseEndpoint = @"https://api.github.com/repos/faresbazed/PDFNotes-iOS9/releases/latest";
 
+NSArray<NSString *> *PDFUpdateTrustRootNames(NSString *host) {
+    host = [host lowercaseString];
+    if ([host isEqualToString:@"api.github.com"] || [host isEqualToString:@"github.com"]) {
+        return @[@"Sectigo-Root-E46", @"Sectigo-Root-R46"];
+    }
+    if ([host isEqualToString:@"release-assets.githubusercontent.com"]) return @[@"ISRG-Root-X1"];
+    return @[];
+}
+
 static NSArray *VersionParts(id version) {
     if (![version isKindOfClass:[NSString class]] || [version length] > 64) return nil;
     if ([version hasPrefix:@"v"] || [version hasPrefix:@"V"]) version = [version substringFromIndex:1];

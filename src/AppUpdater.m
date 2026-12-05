@@ -1,6 +1,31 @@
 #import "AppUpdater.h"
 #import "UpdateInstaller.h"
 #import "UpdateRelease.h"
+#import <Security/Security.h>
+
+static BOOL PDFUpdateTrustIsValid(SecTrustResultType result) {
+    return result == kSecTrustResultProceed || result == kSecTrustResultUnspecified;
+}
+
+static BOOL PDFUpdateEvaluateTrust(SecTrustRef trust, NSArray<NSString *> *rootNames) {
+    SecTrustResultType result;
+    if (SecTrustEvaluate(trust, &result) != errSecSuccess) return NO;
+    if (PDFUpdateTrustIsValid(result)) return YES;
+    if (result != kSecTrustResultRecoverableTrustFailure) return NO;
+
+    NSMutableArray *roots = [NSMutableArray array];
+    for (NSString *name in rootNames) {
+        NSURL *url = [[NSBundle mainBundle] URLForResource:name withExtension:@"der"];
+        NSData *der = url ? [NSData dataWithContentsOfURL:url] : nil;
+        if (!der) continue;
+        id certificate = CFBridgingRelease(SecCertificateCreateWithData(NULL, (__bridge CFDataRef)der));
+        if (certificate) [roots addObject:certificate];
+    }
+    // Keep URLSession's original SSL policy, including its hostname check.
+    return roots.count && SecTrustSetAnchorCertificates(trust, (__bridge CFArrayRef)roots) == errSecSuccess &&
+        SecTrustSetAnchorCertificatesOnly(trust, NO) == errSecSuccess &&
+        SecTrustEvaluate(trust, &result) == errSecSuccess && PDFUpdateTrustIsValid(result);
+}
 
 @interface PDFAppUpdater () <NSURLSessionDownloadDelegate>
 @end
@@ -117,6 +142,24 @@
     _progress.title = @"Downloading Update…";
     _progress.message = @"0%";
     [[session downloadTaskWithURL:update[@"url"]] resume];
+}
+
+- (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
+ completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))completionHandler {
+    NSURLProtectionSpace *space = challenge.protectionSpace;
+    NSArray *rootNames = PDFUpdateTrustRootNames(space.host);
+    if (![space.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] || !rootNames.count) {
+        completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+        return;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        SecTrustRef trust = space.serverTrust;
+        if (trust && PDFUpdateEvaluateTrust(trust, rootNames)) {
+            completionHandler(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialForTrust:trust]);
+        } else {
+            completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
+        }
+    });
 }
 
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask

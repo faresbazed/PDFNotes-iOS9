@@ -12,6 +12,14 @@ static void Require(BOOL condition, const char *message) {
 
 int main(void) {
     @autoreleasepool {
+        NSArray *sectigoRoots = @[@"Sectigo-Root-E46", @"Sectigo-Root-R46"];
+        Require([PDFUpdateTrustRootNames(@"api.github.com") isEqual:sectigoRoots], "API uses Sectigo roots");
+        Require([PDFUpdateTrustRootNames(@"GitHub.com") isEqual:sectigoRoots], "release origin uses Sectigo roots");
+        Require([PDFUpdateTrustRootNames(@"release-assets.githubusercontent.com") isEqual:@[@"ISRG-Root-X1"]],
+                "asset host uses the ISRG root");
+        Require(PDFUpdateTrustRootNames(@"github.com.example.org").count == 0 &&
+                PDFUpdateTrustRootNames(@"objects.githubusercontent.com").count == 0 &&
+                PDFUpdateTrustRootNames(nil).count == 0, "never extend trust outside the exact release hosts");
         NSString *digest = @"244bb7e9e6ff5e519b21ae4e74870fa3a994863e2e51eaeacaea9eb05f76f8fd";
         NSString *url = @"https://github.com/faresbazed/PDFNotes-iOS9/releases/download/v4.10/PDFNotes.ipa";
         NSDictionary *asset = @{@"name": @"PDFNotes.ipa", @"browser_download_url": url,

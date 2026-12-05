@@ -8,5 +8,6 @@ typedef NS_ENUM(NSInteger, PDFUpdateReleaseStatus) {
 };
 
 extern NSString *const PDFUpdateReleaseEndpoint;
+NSArray<NSString *> *PDFUpdateTrustRootNames(NSString *host);
 BOOL PDFUpdateVersionsMatch(NSString *a, NSString *b);
 PDFUpdateReleaseStatus PDFParseUpdateRelease(id json, NSString *installedVersion, NSDictionary **update);

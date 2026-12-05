@@ -63,6 +63,7 @@ echo "Compiling PDFNotes (armv7, iOS 9.0 min / 9.3 SDK)..."
     -framework UIKit \
     -framework Foundation \
     -framework CFNetwork \
+    -framework Security \
     -framework CoreGraphics \
     -framework QuartzCore \
     -framework MobileCoreServices \

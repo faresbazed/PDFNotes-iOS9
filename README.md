@@ -21,6 +21,8 @@ On a jailbroken iPad with AppSync, use **+ → Check for Updates…** in the mai
 
 For future update releases, use a numeric tag matching the IPA's short version (for example, `v4.2`), and attach the build output as `PDFNotes.ipa` with GitHub's SHA-256 asset digest. Keep the existing app bundle identifier.
 
+For iOS 9 TLS compatibility, the updater supplements the system roots for GitHub's release hosts only: [Sectigo E46/R46](https://www.sectigo.com/knowledge-base/detail/Sectigo-Public-Intermediates-and-Roots) for `api.github.com` and `github.com`, and [ISRG Root X1](https://letsencrypt.org/certificates/) for `release-assets.githubusercontent.com`. It still checks the server's certificate chain and hostname.
+
 ## Reader navigation
 
 - Tap **Continue Reading** at the library root to reopen the last PDF you read at its saved page.
