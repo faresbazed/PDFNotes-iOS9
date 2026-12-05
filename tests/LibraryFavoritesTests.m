@@ -60,6 +60,36 @@ int main(void) { @autoreleasepool {
     paths = PDFLibraryFavoritePaths(docs, defaults);
     NSSet *available = [NSSet setWithArray:[PDFScanLibrary(docs, docs, NO, paths, nil) valueForKey:@"fullPath"]];
     Check([available isEqualToSet:[NSSet setWithArray:@[root, nested]]], "Favorites view includes nested and root favorites, not ordinary PDFs, missing files or directories");
+
+    [defaults removeObjectForKey:@"library.continueReadingPath"];
+    Check(!PDFLibraryContinueReadingPath(docs, defaults), "Continue Reading is unavailable before any document is opened");
+    PDFSetLibraryContinueReadingPath(root, docs, defaults);
+    PDFSetLibraryContinueReadingPath(nested, docs, defaults);
+    Check([PDFLibraryContinueReadingPath(docs, defaults) isEqualToString:nested] &&
+          [[defaults stringForKey:@"library.continueReadingPath"] isEqualToString:@"Courses/Graph Notebook.pdf"],
+          "Continue Reading stores only the last document, relative to Documents");
+    NSString *hidden = [docs stringByAppendingPathComponent:@".Hidden.pdf"];
+    [fm createFileAtPath:hidden contents:[NSData data] attributes:nil];
+    NSString *link = [docs stringByAppendingPathComponent:@"Link.pdf"];
+    [fm createSymbolicLinkAtPath:link withDestinationPath:hidden error:NULL];
+    for (NSString *path in @[gone, replaced, hidden, link]) PDFSetLibraryContinueReadingPath(path, docs, defaults);
+    Check([PDFLibraryContinueReadingPath(docs, defaults) isEqualToString:nested],
+          "Continue Reading rejects missing files, folders, hidden files and links to hidden files");
+    NSString *renamedFolder = [docs stringByAppendingPathComponent:@"Classes"];
+    Check([fm moveItemAtPath:folder toPath:renamedFolder error:NULL], "rename Continue Reading fixture folder");
+    PDFRelocateLibraryContinueReadingPath(folder, renamedFolder, YES, docs, defaults);
+    NSString *renamedPDF = [renamedFolder stringByAppendingPathComponent:nested.lastPathComponent];
+    Check([PDFLibraryContinueReadingPath(docs, defaults) isEqualToString:renamedPDF], "Continue Reading follows a containing folder rename");
+    moved = [docs stringByAppendingPathComponent:@"Moved.pdf"];
+    Check([fm moveItemAtPath:renamedPDF toPath:moved error:NULL], "move Continue Reading fixture PDF");
+    PDFRelocateLibraryContinueReadingPath(renamedPDF, moved, NO, docs, defaults);
+    Check([PDFLibraryContinueReadingPath(docs, defaults) isEqualToString:moved], "Continue Reading follows a PDF move");
+    Check([fm removeItemAtPath:moved error:NULL], "delete Continue Reading fixture PDF");
+    Check(!PDFLibraryContinueReadingPath(docs, defaults), "Continue Reading is unavailable when the saved PDF is missing");
+    PDFRelocateLibraryContinueReadingPath(moved, nil, NO, docs, defaults);
+    [fm createFileAtPath:moved contents:[NSData data] attributes:nil];
+    Check(!PDFLibraryContinueReadingPath(docs, defaults), "deleting a PDF in the library clears Continue Reading for its replacement");
+
     [fm removeItemAtPath:docs error:NULL];
     [defaults removeObjectForKey:@"library.favoritePDFPaths"];
     return failures ? 1 : 0;
