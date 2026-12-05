@@ -63,10 +63,13 @@ NSString *PDFAnnotationFile(NSString *path, NSString *documents) {
     return Sidecar(BoundedKey(PDFAnnotationKey(path, documents)), documents);
 }
 
-NSString *PDFPriorAnnotationFile(NSString *path, NSString *documents) {
-    NSString *key = PDFAnnotationKey(path, documents);
+static NSString *PriorSidecarForKey(NSString *key, NSString *documents) {
     NSUInteger length = [key lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     return length > 230 && length <= 249 ? Sidecar(key, documents) : nil;
+}
+
+NSString *PDFPriorAnnotationFile(NSString *path, NSString *documents) {
+    return PriorSidecarForKey(PDFAnnotationKey(path, documents), documents);
 }
 
 NSString *PDFAnnotationFileForReading(NSString *path, NSString *documents) {
@@ -359,11 +362,15 @@ void PDFMigrateAnnotations(NSString *documents, NSUserDefaults *defaults) {
             NSString *source = [annDir stringByAppendingPathComponent:[legacy stringByAppendingPathExtension:@"plist"]];
             if (!data && [fm fileExistsAtPath:source]) copied = NO;
             for (NSString *key in [claimants objectForKey:legacy]) {
-                BOOL destinationIsLegacy = [claimants objectForKey:key] != nil;
-                NSString *dest = Sidecar(BoundedKey(key), documents);
+                NSString *filenameKey = BoundedKey(key);
+                BOOL keyIsLegacy = [claimants objectForKey:key] != nil;
+                BOOL destinationIsLegacy = keyIsLegacy && [filenameKey isEqualToString:key];
+                NSString *prior = keyIsLegacy ? nil : PriorSidecarForKey(key, documents);
+                NSString *dest = Sidecar(filenameKey, documents);
                 BOOL directory = NO;
                 BOOL exists = [fm fileExistsAtPath:dest isDirectory:&directory];
-                if (data && (directory || ((destinationIsLegacy || !exists) && ![data writeToFile:dest atomically:YES]))) {
+                BOOL hasNewer = (exists && !destinationIsLegacy) || (prior && [fm fileExistsAtPath:prior]);
+                if (data && (directory || (!hasNewer && ![data writeToFile:dest atomically:YES]))) {
                     copied = NO;
                 }
             }

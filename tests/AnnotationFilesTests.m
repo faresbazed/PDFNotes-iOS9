@@ -143,6 +143,18 @@ int main(void) {
         PDFMigrateAnnotations(docs, defaults);
         Check(![fm fileExistsAtPath:old] && [fm fileExistsAtPath:PDFAnnotationFile(near, docs)],
               "migration moves previously valid long escaped filenames");
+        NSString *restored = [parent stringByAppendingPathComponent:@"R.pdf"];
+        Write(restored);
+        NSString *restoredKey = PDFAnnotationKey(restored, docs);
+        NSString *prior = File(docs, restoredKey);
+        NSString *stale = File(docs, [restoredKey stringByReplacingOccurrencesOfString:@"%2F" withString:@"__"]);
+        if (![@"newer" writeToFile:prior atomically:YES encoding:NSUTF8StringEncoding error:NULL] ||
+            ![@"older" writeToFile:stale atomically:YES encoding:NSUTF8StringEncoding error:NULL]) abort();
+        [defaults removeObjectForKey:@"annotationKeysPercentEscapedV1"];
+        [defaults removeObjectForKey:@"annotationFilenamesBoundedV1"];
+        PDFMigrateAnnotations(docs, defaults);
+        Check([[NSString stringWithContentsOfFile:PDFAnnotationFile(restored, docs) encoding:NSUTF8StringEncoding error:NULL] isEqual:@"newer"],
+              "restoring without defaults prefers the escaped sidecar over an older legacy copy");
         NSString *deep = [parent stringByAppendingPathComponent:@"Annotations/A much deeper folder"];
         [fm createDirectoryAtPath:deep withIntermediateDirectories:YES attributes:nil error:NULL];
         NSString *moved = [deep stringByAppendingPathComponent:@"Lesson.pdf"];
