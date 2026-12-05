@@ -61,6 +61,26 @@ int main(void) { @autoreleasepool {
     Check([PDFImportDocument(noExt, docs, NULL).lastPathComponent isEqual:@"Untitled.pdf"] &&
           ![fm fileExistsAtPath:noExt], "explicit Inbox handoff keeps the PDF extension fallback");
 
+    NSString *duplicateSource = [docs stringByAppendingPathComponent:@"Duplicate.pdf"];
+    NSString *duplicateNotes = [docs stringByAppendingPathComponent:@"Annotations/Duplicate.pdf.plist"];
+    NSString *duplicateCopy = [docs stringByAppendingPathComponent:@"Duplicate-Copy.pdf"];
+    NSString *duplicateCopyNotes = [docs stringByAppendingPathComponent:@"Annotations/Duplicate-Copy.pdf.plist"];
+    Write(duplicateSource, @"pdf");
+    Write(duplicateNotes, @"notes");
+    Write(duplicateCopyNotes, @"existing notes");
+    NSArray *beforeDuplicate = [fm contentsOfDirectoryAtPath:docs error:NULL];
+    NSError *duplicateError = nil;
+    Check(!PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, &duplicateError) && duplicateError &&
+          ![fm fileExistsAtPath:duplicateCopy] && [Read(duplicateCopyNotes) isEqual:@"existing notes"] &&
+          [[NSSet setWithArray:beforeDuplicate] isEqual:[NSSet setWithArray:[fm contentsOfDirectoryAtPath:docs error:NULL]]],
+          "failed duplicate preserves the destination sidecar and cleans staging");
+    [fm removeItemAtPath:duplicateCopyNotes error:NULL];
+    Check(PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, NULL) &&
+          [Read(duplicateCopy) isEqual:@"pdf"] && [Read(duplicateCopyNotes) isEqual:@"notes"] &&
+          [Read(duplicateSource) isEqual:@"pdf"] && PDFDuplicateDocument(duplicateSource, @"Duplicate-Copy.pdf", docs, NULL) &&
+          [Read([docs stringByAppendingPathComponent:@"Duplicate-Copy-2.pdf"]) isEqual:@"pdf"],
+          "duplicate publishes the full PDF and its sidecar without replacing a previous copy");
+
     NSString *folder = [docs stringByAppendingPathComponent:@"Class"];
     NSString *pdf = [folder stringByAppendingPathComponent:@"Notes.pdf"];
     NSString *sidecar = [docs stringByAppendingPathComponent:@"Annotations/Class%2FNotes.pdf.plist"];
