@@ -1473,6 +1473,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 - (void)setStylePanelOpen:(BOOL)open animated:(BOOL)animated {
     _panelOpen = open;
     if (open) {
+        // The results list sits where the style panel opens; the search status reopens it.
+        _searchResultsPanel.hidden = YES;
         [self layoutHUDChrome];
         [self syncStyleUIAndLoadedPages];
         _stylePanel.hidden = NO;
@@ -1894,6 +1896,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     [_searchResultsTable reloadData];
     [_searchResultsTable setContentOffset:CGPointZero animated:NO];
     [self setSearchStatus:PDFSearchStatusText(results, _currentMatchIndex)];
+    if (_panelOpen) [self setStylePanelOpen:NO animated:NO];
     _searchResultsPanel.hidden = NO;
     [self layoutSearchResultsPanel];
     if (_searchMatches.count > 0) {
@@ -1929,7 +1932,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 - (void)searchStatusTapped {
     if (!_searchResults) return;
     [_searchBar resignFirstResponder];
-    _searchResultsPanel.hidden = !_searchResultsPanel.hidden;
+    BOOL show = _searchResultsPanel.hidden;
+    if (show && _panelOpen) [self setStylePanelOpen:NO animated:NO];
+    _searchResultsPanel.hidden = !show;
     [self layoutSearchResultsPanel];
     [self scrollSearchResultsToCurrentMatch];
 }
@@ -2152,6 +2157,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         destPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-Annotated.pdf", baseName]];
     }
 
+    _searchResultsPanel.hidden = YES;
     _loadingOverlay.hidden = NO;
     [_spinner startAnimating];
     _progressBar.hidden = NO;
