@@ -579,6 +579,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     } else {
         _didRestoreInitialPage = YES;
         PDFSetLibraryContinueReadingPath(_pdfPath, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
+        PDFNoteLibraryRecent(_pdfPath, [AnnotationStore documentsDirectory], [NSUserDefaults standardUserDefaults]);
         if (savedPage > 0 && savedPage < _doc.pageCount) {
             [self jumpToPage:savedPage animated:NO];
         }

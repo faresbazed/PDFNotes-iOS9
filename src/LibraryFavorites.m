@@ -2,6 +2,8 @@
 
 static NSString *const FavoritesKey = @"library.favoritePDFPaths";
 static NSString *const ContinueReadingKey = @"library.continueReadingPath";
+static NSString *const RecentsKey = @"library.recentPDFPaths";
+const NSUInteger PDFLibraryMaxRecents = 10;
 
 static BOOL VisibleRelativePath(NSString *relative) {
     if (!relative.length) return NO;
@@ -67,6 +69,22 @@ void PDFSetLibraryFavorite(NSString *path, BOOL favorite, NSString *documents, N
     [defaults setObject:paths.allObjects forKey:FavoritesKey];
 }
 
+NSUInteger PDFSetLibraryFavorites(NSArray<NSString *> *paths, BOOL favorite, NSString *documents, NSUserDefaults *defaults) {
+    NSMutableSet *saved = SavedPaths(documents, defaults);
+    NSMutableDictionary *parents = [NSMutableDictionary dictionary];
+    NSUInteger changed = 0;
+    for (NSString *path in paths) {
+        NSString *relative = RelativeEntry(path, documents, parents);
+        if (!relative || ![relative.pathExtension.lowercaseString isEqualToString:@"pdf"]) continue;
+        if ([saved containsObject:relative] == favorite) continue;
+        if (favorite) [saved addObject:relative];
+        else [saved removeObject:relative];
+        changed++;
+    }
+    if (changed) [defaults setObject:saved.allObjects forKey:FavoritesKey];
+    return changed;
+}
+
 void PDFRelocateLibraryFavorites(NSString *from, NSString *to, BOOL directory, NSString *documents, NSUserDefaults *defaults) {
     NSString *old = RelativeEntry(from, documents, nil);
     NSString *dest = to ? RelativeEntry(to, documents, nil) : nil;
@@ -114,4 +132,68 @@ void PDFRelocateLibraryContinueReadingPath(NSString *from, NSString *to, BOOL di
     if (to) {
         PDFSetLibraryContinueReadingPath([to stringByAppendingString:[saved substringFromIndex:old.length]], documents, defaults);
     }
+}
+
+static BOOL OpenablePDF(NSString *path, NSString *documents) {
+    return [[PDFVisibleLibraryTargetAttributes(path, documents, NULL) fileType] isEqualToString:NSFileTypeRegular];
+}
+
+static NSMutableArray<NSString *> *SavedRecents(NSString *documents, NSUserDefaults *defaults) {
+    NSMutableArray *recents = [NSMutableArray array];
+    NSMutableDictionary *parents = [NSMutableDictionary dictionary];
+    for (NSString *relative in [defaults stringArrayForKey:RecentsKey]) {
+        if (!VisibleRelativePath(relative) || ![relative.pathExtension.lowercaseString isEqualToString:@"pdf"]) continue;
+        NSString *entry = RelativeEntry([documents stringByAppendingPathComponent:relative], documents, parents);
+        if (entry && ![recents containsObject:entry]) [recents addObject:entry];
+        if (recents.count == PDFLibraryMaxRecents) break;
+    }
+    return recents;
+}
+
+NSArray<NSString *> *PDFLibraryRecentPaths(NSString *documents, NSUserDefaults *defaults) {
+    NSMutableArray *paths = [NSMutableArray array];
+    for (NSString *relative in SavedRecents(documents, defaults)) {
+        NSString *path = [documents stringByAppendingPathComponent:relative];
+        if (OpenablePDF(path, documents)) [paths addObject:path];
+    }
+    return paths;
+}
+
+void PDFNoteLibraryRecent(NSString *path, NSString *documents, NSUserDefaults *defaults) {
+    NSString *relative = RelativeEntry(path, documents, nil);
+    if (![relative.pathExtension.lowercaseString isEqualToString:@"pdf"] || !OpenablePDF(path, documents)) return;
+    NSMutableArray *recents = SavedRecents(documents, defaults);
+    [recents removeObject:relative];
+    [recents insertObject:relative atIndex:0];
+    if (recents.count > PDFLibraryMaxRecents) {
+        [recents removeObjectsInRange:NSMakeRange(PDFLibraryMaxRecents, recents.count - PDFLibraryMaxRecents)];
+    }
+    [defaults setObject:recents forKey:RecentsKey];
+}
+
+void PDFRelocateLibraryRecents(NSString *from, NSString *to, BOOL directory, NSString *documents, NSUserDefaults *defaults) {
+    NSString *old = RelativeEntry(from, documents, nil);
+    NSString *dest = to ? RelativeEntry(to, documents, nil) : nil;
+    if (!old.length) return;
+    NSArray *saved = SavedRecents(documents, defaults);
+    NSMutableArray *recents = [NSMutableArray array];
+    NSString *prefix = [old stringByAppendingString:@"/"];
+    for (NSString *relative in saved) {
+        NSString *entry = relative;
+        if (directory ? [relative hasPrefix:prefix] : [relative isEqualToString:old]) {
+            entry = dest ? [dest stringByAppendingString:[relative substringFromIndex:old.length]] : nil;
+            if (entry && (!VisibleRelativePath(entry) || ![entry.pathExtension.lowercaseString isEqualToString:@"pdf"])) entry = nil;
+        }
+        if (entry && ![recents containsObject:entry]) [recents addObject:entry];
+    }
+    if (![recents isEqualToArray:saved]) [defaults setObject:recents forKey:RecentsKey];
+}
+
+void PDFClearLibraryRecents(NSUserDefaults *defaults) {
+    [defaults removeObjectForKey:RecentsKey];
+}
+
+NSString *PDFLibraryRecentTitle(NSString *path, NSString *documents) {
+    NSString *relative = RelativePath(path, documents) ?: path.lastPathComponent;
+    return relative.stringByDeletingPathExtension;
 }
