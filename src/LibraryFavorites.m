@@ -51,11 +51,11 @@ NSSet<NSString *> *PDFLibraryFavoritePaths(NSString *documents, NSUserDefaults *
     return paths;
 }
 
-NSDictionary *PDFVisibleLibraryTargetAttributes(NSString *path, NSString *documents) {
+NSDictionary *PDFVisibleLibraryTargetAttributes(NSString *path, NSString *documents, NSError **error) {
     NSString *resolved = [path stringByResolvingSymlinksInPath];
     NSString *relative = RelativePath(resolved, documents);
     if (!relative || !VisibleRelativePath(relative)) return nil;
-    return [[NSFileManager defaultManager] attributesOfItemAtPath:resolved error:NULL];
+    return [[NSFileManager defaultManager] attributesOfItemAtPath:resolved error:error];
 }
 
 void PDFSetLibraryFavorite(NSString *path, BOOL favorite, NSString *documents, NSUserDefaults *defaults) {
@@ -92,14 +92,14 @@ NSString *PDFLibraryContinueReadingPath(NSString *documents, NSUserDefaults *def
     NSString *relative = ContinueReadingEntry(documents, defaults);
     if (!relative) return nil;
     NSString *path = [documents stringByAppendingPathComponent:relative];
-    NSDictionary *attrs = PDFVisibleLibraryTargetAttributes(path, documents);
+    NSDictionary *attrs = PDFVisibleLibraryTargetAttributes(path, documents, NULL);
     return [[attrs fileType] isEqualToString:NSFileTypeRegular] ? path : nil;
 }
 
 void PDFSetLibraryContinueReadingPath(NSString *path, NSString *documents, NSUserDefaults *defaults) {
     NSString *relative = RelativeEntry(path, documents, nil);
     if ([relative.pathExtension.lowercaseString isEqualToString:@"pdf"] &&
-        [[PDFVisibleLibraryTargetAttributes(path, documents) fileType] isEqualToString:NSFileTypeRegular]) {
+        [[PDFVisibleLibraryTargetAttributes(path, documents, NULL) fileType] isEqualToString:NSFileTypeRegular]) {
         [defaults setObject:relative forKey:ContinueReadingKey];
     }
 }

@@ -82,7 +82,17 @@ static void CheckScanFailures(NSString *docs, NSString *folder, NSString *availa
     Check(PDFScanLibrary(restricted, docs, NO, nil, nil, &status).count == 0 && status == PDFLibraryScanComplete,
           "an accessible empty folder succeeds");
     if (geteuid() != 0) {
+        NSString *blocked = [restricted stringByAppendingPathComponent:@"Starred.pdf"];
+        Check([fm createFileAtPath:blocked contents:nil attributes:nil], "create starred PDF in restricted folder fixture");
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        PDFSetLibraryFavorite(blocked, YES, docs, defaults);
+        PDFSetLibraryFavorite(available, YES, docs, defaults);
         Check(chmod(restricted.fileSystemRepresentation, 0000) == 0, "deny access to nested folder fixture");
+        NSSet *favorites = PDFLibraryFavoritePaths(docs, defaults);
+        Check([favorites containsObject:blocked], "inaccessible saved favorite reaches the Favorites scan");
+        NSArray *starred = PDFScanLibrary(docs, docs, NO, favorites, nil, &status);
+        Check(status == PDFLibraryScanPartial && [[starred valueForKey:@"fullPath"] isEqual:@[available]],
+              "Favorites reports a partial scan and keeps accessible stars when a starred PDF is inaccessible");
         NSArray *direct = PDFScanLibrary(folder, docs, NO, nil, nil, &status);
         Check(direct.count > 0 && status == PDFLibraryScanComplete, "shallow scan does not open nested folders");
         NSArray *partial = PDFScanLibrary(folder, docs, YES, nil, nil, &status);
@@ -91,6 +101,11 @@ static void CheckScanFailures(NSString *docs, NSString *folder, NSString *availa
         Check(PDFScanLibrary(restricted, docs, NO, nil, nil, &status).count == 0 && status == PDFLibraryScanFailed,
               "opening an unreadable folder directly reports failure");
         Check(chmod(restricted.fileSystemRepresentation, 0700) == 0, "restore access for retry");
+        starred = PDFScanLibrary(docs, docs, NO, favorites, nil, &status);
+        Check(status == PDFLibraryScanComplete && [[starred valueForKey:@"fullPath"] containsObject:blocked],
+              "Favorites retry recovers the inaccessible star");
+        PDFSetLibraryFavorite(blocked, NO, docs, defaults);
+        PDFSetLibraryFavorite(available, NO, docs, defaults);
         PDFScanLibrary(folder, docs, YES, nil, nil, &status);
         Check(status == PDFLibraryScanComplete, "retry succeeds after folder access is restored");
     }

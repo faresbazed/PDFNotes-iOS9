@@ -1012,7 +1012,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         NSString *full = [dir stringByAppendingPathComponent:n];
         NSDictionary *attrs = [fm attributesOfItemAtPath:full error:NULL];
         BOOL link = [[attrs fileType] isEqualToString:NSFileTypeSymbolicLink];
-        if (link) attrs = PDFVisibleLibraryTargetAttributes(full, docs);
+        if (link) attrs = PDFVisibleLibraryTargetAttributes(full, docs, NULL);
         if ([[attrs fileType] isEqualToString:NSFileTypeDirectory]) {
             NSString *disp = rel.length > 0 ? [rel stringByAppendingPathComponent:n] : n;
             [outFolders addObject:@{ @"title": disp, @"path": full }];

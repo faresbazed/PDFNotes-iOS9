@@ -45,6 +45,13 @@ static DIR *OpenDirectory(NSString *path) {
     return dir;
 }
 
+static BOOL LibraryEntryIsMissing(NSError *error) {
+    if ([error.domain isEqualToString:NSCocoaErrorDomain] &&
+        (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError)) return YES;
+    NSError *posix = [error.domain isEqualToString:NSPOSIXErrorDomain] ? error : [error.userInfo objectForKey:NSUnderlyingErrorKey];
+    return [posix.domain isEqualToString:NSPOSIXErrorDomain] && (posix.code == ENOENT || posix.code == ENOTDIR);
+}
+
 static void ScanDirectory(NSString *path, NSString *relativeFolder, NSString *documents, BOOL recursive,
                           NSOperation *operation, NSMutableArray *items, PDFLibraryScanStatus *status) {
     BOOL top = relativeFolder.length == 0;
@@ -75,15 +82,13 @@ static void ScanDirectory(NSString *path, NSString *relativeFolder, NSString *do
             NSError *error = nil;
             NSDictionary *attrs = [fm attributesOfItemAtPath:child error:&error];
             if (!attrs) {
-                BOOL gone = [error.domain isEqualToString:NSCocoaErrorDomain] &&
-                    (error.code == NSFileNoSuchFileError || error.code == NSFileReadNoSuchFileError);
-                if (!gone) *status = PDFLibraryScanPartial;
+                if (!LibraryEntryIsMissing(error)) *status = PDFLibraryScanPartial;
                 continue;
             }
             BOOL isDir = [[attrs fileType] isEqualToString:NSFileTypeDirectory];
             BOOL descend = isDir && recursive;
             if ([[attrs fileType] isEqualToString:NSFileTypeSymbolicLink]) {
-                attrs = PDFVisibleLibraryTargetAttributes(child, documents);
+                attrs = PDFVisibleLibraryTargetAttributes(child, documents, NULL);
                 isDir = [[attrs fileType] isEqualToString:NSFileTypeDirectory];
                 if (!isDir && ![[attrs fileType] isEqualToString:NSFileTypeRegular]) continue;
             }
@@ -110,7 +115,9 @@ NSMutableArray<PDFLibraryItem *> *PDFScanLibrary(NSString *directory, NSString *
                 for (NSString *path in favorites) {
                     if ([operation isCancelled]) break;
                     @autoreleasepool {
-                        NSDictionary *attrs = PDFVisibleLibraryTargetAttributes(path, documents);
+                        NSError *error = nil;
+                        NSDictionary *attrs = PDFVisibleLibraryTargetAttributes(path, documents, &error);
+                        if (error && !LibraryEntryIsMissing(error)) outcome = PDFLibraryScanPartial;
                         if ([[attrs fileType] isEqualToString:NSFileTypeRegular]) {
                             [items addObject:Item(path, [path substringFromIndex:documents.length + 1], attrs, NO)];
                         }
