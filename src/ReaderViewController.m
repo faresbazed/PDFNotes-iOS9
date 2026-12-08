@@ -6,6 +6,7 @@
 #import "NavigationSheetController.h"
 #import "ReaderNavigation.h"
 #import "LibraryFavorites.h"
+#import "InkPresets.h"
 #import "PDFTheme.h"
 #import <math.h>
 
@@ -13,6 +14,7 @@ static const CGFloat kDockTop = 24.0f;
 static const NSInteger kDockCaptionTag = 7001;
 static const CGFloat kSearchResultRowHeight = 56.0f;
 
+static const CGFloat kStylePanelHeight = 256.0f;
 static NSString *const kPrefToolKey         = @"reader.tool";
 static NSString *const kPrefAutoTrimKey     = @"reader.autoTrim";
 static NSString *const kPrefThemeKey        = @"reader.theme";
@@ -153,6 +155,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     UILabel *_widthTitleLabel;
     PDFStrokePreviewView *_strokePreview;
     UISwitch *_snapSwitch;
+    UIButton *_presetsBtn;
 
     // In-PDF Search bar
     UIView *_searchContainer;
@@ -757,7 +760,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 }
 
 - (void)setupStylePanel {
-    _stylePanel = [[UIView alloc] initWithFrame:CGRectMake(0, 78.0f, 308.0f, 212.0f)];
+    _stylePanel = [[UIView alloc] initWithFrame:CGRectMake(0, 78.0f, 308.0f, kStylePanelHeight)];
     _stylePanel.backgroundColor = PDFColor(PDFColorChromePanel);
     _stylePanel.layer.cornerRadius = PDFRadiusPanel;
     _stylePanel.layer.borderWidth = 0.5f;
@@ -844,6 +847,19 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     sf.origin = CGPointMake(294.0f - sf.size.width, 159.0f);
     _snapSwitch.frame = sf;
     [_stylePanel addSubview:_snapSwitch];
+
+    _presetsBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _presetsBtn.frame = CGRectMake(14.0f, 202.0f, 280.0f, 44.0f);
+    _presetsBtn.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [_presetsBtn setTitle:@"Presets…" forState:UIControlStateNormal];
+    _presetsBtn.titleLabel.font = PDFFont(PDFTypeControl);
+    _presetsBtn.tintColor = [UIColor whiteColor];
+    _presetsBtn.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.12f];
+    _presetsBtn.layer.cornerRadius = 8.0f;
+    _presetsBtn.accessibilityLabel = @"Pen and marker presets";
+    _presetsBtn.accessibilityHint = @"Applies, saves or deletes a named pen or marker style.";
+    [_presetsBtn addTarget:self action:@selector(presetsTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_stylePanel addSubview:_presetsBtn];
 }
 
 - (void)setupSearchBar {
@@ -962,7 +978,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     CGFloat panelW = MIN(308.0f, boundsSz.width - 20.0f);
     CGFloat panelX = colorInView.origin.x + colorInView.size.width * 0.5f - panelW * 0.5f;
     panelX = MAX(10.0f, MIN(boundsSz.width - panelW - 10.0f, panelX));
-    _stylePanel.frame = CGRectMake(floorf((float)panelX), CGRectGetMaxY(_dockContainer.frame) + 8.0f, panelW, 212.0f);
+    _stylePanel.frame = CGRectMake(floorf((float)panelX), CGRectGetMaxY(_dockContainer.frame) + 8.0f, panelW, kStylePanelHeight);
     _stylePanel.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_stylePanel.bounds cornerRadius:PDFRadiusPanel].CGPath;
 
     // Search bar container
@@ -1434,8 +1450,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     }
 
     BOOL isMarker = (_tool == ReaderToolMarker);
-    CGFloat minF = isMarker ? 0.010f : 0.0012f;
-    CGFloat maxF = isMarker ? 0.080f : 0.0180f;
+    CGFloat minF = PDFInkMinWidthFraction(isMarker);
+    CGFloat maxF = PDFInkMaxWidthFraction(isMarker);
     CGFloat curF = isMarker ? _markerWidthFraction : _penWidthFraction;
     _widthSlider.value = (float)MAX(0.0f, MIN(1.0f, (curF - minF) / (maxF - minF)));
     _widthTitleLabel.text = isMarker ? @"Marker Width" : @"Pen Width";
@@ -1512,8 +1528,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 - (void)widthSliderChanged:(UISlider *)slider {
     BOOL isMarker = (_tool == ReaderToolMarker);
-    CGFloat minF = isMarker ? 0.010f : 0.0012f;
-    CGFloat maxF = isMarker ? 0.080f : 0.0180f;
+    CGFloat minF = PDFInkMinWidthFraction(isMarker);
+    CGFloat maxF = PDFInkMaxWidthFraction(isMarker);
     CGFloat frac = minF + slider.value * (maxF - minF);
     if (isMarker) {
         _markerWidthFraction = frac;
@@ -1522,6 +1538,148 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     }
     [self saveUserPreferences];
     [self syncStyleUIAndLoadedPages];
+}
+
+#pragma mark - Pen & Marker Presets
+
+- (void)presentFromPresetsButton:(UIAlertController *)sheet {
+    UIPopoverPresentationController *pop = sheet.popoverPresentationController;
+    pop.sourceView = _stylePanel;
+    pop.sourceRect = _presetsBtn.frame;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presetsTapped {
+    NSArray<PDFInkPreset *> *presets = PDFInkPresets([NSUserDefaults standardUserDefaults]);
+    NSString *message = presets.count ? nil : @"No presets yet. Set a tool, color and thickness, then save them under a name.";
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Pen & Marker Presets"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (PDFInkPreset *preset in presets) {
+        [sheet addAction:[UIAlertAction actionWithTitle:PDFInkPresetMenuTitle(preset) style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf applyInkPreset:preset];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Save Current as Preset…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf promptSaveInkPreset];
+    }]];
+    if (presets.count) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Delete a Preset…" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+            [weakSelf promptDeleteInkPreset];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentFromPresetsButton:sheet];
+}
+
+// The applied style becomes the last-used one for its tool, exactly as if it had been set by hand.
+- (void)applyInkPreset:(PDFInkPreset *)preset {
+    UIColor *color = [UIColor colorWithRed:preset.red green:preset.green blue:preset.blue alpha:1.0f];
+    if (preset.marker) {
+        _tool = ReaderToolMarker;
+        _markerColor = color;
+        _markerWidthFraction = preset.widthFraction;
+    } else {
+        _tool = ReaderToolPen;
+        _penColor = color;
+        _penWidthFraction = preset.widthFraction;
+    }
+    [self saveUserPreferences];
+    [self applyCurrentToolConfiguration];
+}
+
+- (PDFInkPreset *)currentInkPresetNamed:(NSString *)name {
+    BOOL marker = (_tool == ReaderToolMarker);
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    if (![[self activeDrawColor] getRed:&r green:&g blue:&b alpha:&a]) return nil;
+    PDFInkPreset *preset = [[PDFInkPreset alloc] init];
+    preset.name = name;
+    preset.marker = marker;
+    preset.red = r;
+    preset.green = g;
+    preset.blue = b;
+    preset.widthFraction = marker ? _markerWidthFraction : _penWidthFraction;
+    return preset;
+}
+
+- (void)showPresetMessage:(NSString *)message title:(NSString *)title {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)promptSaveInkPreset {
+    BOOL marker = (_tool == ReaderToolMarker);
+    NSString *message = [NSString stringWithFormat:@"Saves the current %@ color and thickness. Up to %lu characters.",
+                         marker ? @"marker" : @"pen", (unsigned long)PDFInkPresetMaxNameLength];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Save Preset" message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    NSString *suggested = PDFInkPresetSuggestedName(marker, [NSUserDefaults standardUserDefaults]);
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.text = suggested;
+        field.placeholder = @"Preset name";
+        field.autocapitalizationType = UITextAutocapitalizationTypeWords;
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf saveInkPresetNamed:weakAlert.textFields.firstObject.text replace:NO];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)saveInkPresetNamed:(NSString *)name replace:(BOOL)replace {
+    PDFInkPreset *preset = [self currentInkPresetNamed:name];
+    if (!preset) {
+        [self showPresetMessage:@"The current color could not be read. Pick a color and try again." title:@"Preset Not Saved"];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    switch (PDFSaveInkPreset(preset, replace, [NSUserDefaults standardUserDefaults])) {
+        case PDFInkPresetSaved:
+            break;
+        case PDFInkPresetInvalidName:
+            [self showPresetMessage:[NSString stringWithFormat:@"Enter a name of 1 to %lu characters.",
+                                     (unsigned long)PDFInkPresetMaxNameLength]
+                              title:@"Preset Not Saved"];
+            break;
+        case PDFInkPresetListFull:
+            [self showPresetMessage:[NSString stringWithFormat:@"You already have %lu presets. Delete one, or save under an existing name to replace it.",
+                                     (unsigned long)PDFInkPresetMaxCount]
+                              title:@"Preset Not Saved"];
+            break;
+        case PDFInkPresetNameExists: {
+            NSString *clean = PDFInkPresetCleanName(name);
+            UIAlertController *confirm = [UIAlertController
+                alertControllerWithTitle:@"Replace Preset?"
+                                 message:[NSString stringWithFormat:@"A preset named “%@” already exists.", clean]
+                          preferredStyle:UIAlertControllerStyleAlert];
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+            [confirm addAction:[UIAlertAction actionWithTitle:@"Replace" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+                [weakSelf saveInkPresetNamed:clean replace:YES];
+            }]];
+            [self presentViewController:confirm animated:YES completion:nil];
+            break;
+        }
+    }
+}
+
+- (void)promptDeleteInkPreset {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Delete a Preset"
+                                                                   message:@"Ink already drawn with a preset is not affected."
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    for (PDFInkPreset *preset in PDFInkPresets([NSUserDefaults standardUserDefaults])) {
+        NSString *name = preset.name;
+        [sheet addAction:[UIAlertAction actionWithTitle:PDFInkPresetMenuTitle(preset) style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {
+            PDFDeleteInkPreset(name, [NSUserDefaults standardUserDefaults]);
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentFromPresetsButton:sheet];
 }
 
 - (void)snapSwitchChanged:(UISwitch *)sw {
