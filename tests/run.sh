@@ -31,3 +31,6 @@ build/tests/design-token-tests
 clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
     tests/PDFTextSearchTests.m src/PDFTextSearch.m -o build/tests/pdf-text-search-tests $(gnustep-config --base-libs)
 build/tests/pdf-text-search-tests
+clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
+    tests/InkPresetsTests.m src/InkPresets.m -o build/tests/ink-presets-tests $(gnustep-config --base-libs) -lm
+build/tests/ink-presets-tests

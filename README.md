@@ -10,6 +10,8 @@ Tap **Recent** at the library root to reopen one of the last 10 PDFs you opened.
 
 To send a PDF to another app, long-press it and choose **Share Original PDF…**. This shares the file as stored, without your ink or notes; use the reader's export for an annotated copy.
 
+To reuse a pen or marker style, tap the active Pen or Marker button in the reader to open the style panel, then **Presets…**. **Save Current as Preset…** stores the tool, color and thickness under a name (up to 12 presets); tapping a preset switches to it. The last pen and marker settings you used are still remembered separately. Deleting a preset does not change ink already drawn.
+
 ## Updating with 3uTools without losing your PDFs
 
 **Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.
@@ -47,6 +49,7 @@ For iOS 9 TLS compatibility, the updater supplements the system roots for GitHub
 - `src/ReaderViewController.h`, `src/ReaderViewController.m` — Virtualized reader viewport (`~3–4` active pages in RAM regardless of document length), rotation-safe scroll anchors, responsive floating dock, 9-swatch + rainbow hue & thickness style panel, in-PDF text search bar, and vector export options.
 - `src/LibraryViewController.h`, `src/LibraryViewController.m` — Cover thumbnails, live search across folders, sorting, built-in Blank/Ruled/Grid/Dotted/Cornell notebook generator, folder creation, and annotation-preserving Rename/Move/Duplicate/Delete.
 - `src/PDFDesignTokens.h`, `src/PDFDesignTokens.m`, `src/PDFTheme.h`, `src/PDFTheme.m` — Shared semantic color roles, type scale, spacing and dock metrics (UIKit-free and host-tested), plus their `UIColor`/`UIFont` accessors.
+- `src/InkPresets.h`, `src/InkPresets.m` — UIKit-free named pen and marker presets (tool, color, thickness; up to 12) stored in `NSUserDefaults`; host-tested.
 - `src/PDFTextSearch.h`, `src/PDFTextSearch.m` — UIKit-free in-PDF search matching (snippets, 5-per-page and 200-result limits) and the result, limit and no-text-layer messages; host-tested.
 - `src/PDFIcons.h`, `src/PDFIcons.m` — 20 CoreGraphics vector template icons.
 - `src/AppDelegate.h`, `src/AppDelegate.m`, `src/main.m` — App lifecycle & external `"Copy to PDF Notes"` / `Inbox` import handling.
