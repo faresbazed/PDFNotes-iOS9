@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import "Models.h"
+#import "PDFTextSearch.h"
 
 typedef NS_ENUM(NSInteger, PDFReadingTheme) {
     PDFReadingThemePaper = 0,
@@ -19,11 +20,6 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, assign) NSInteger pageIndex;
 @property (nonatomic, assign) NSInteger level;
-@end
-
-@interface PDFSearchMatch : NSObject
-@property (nonatomic, assign) NSInteger pageIndex;
-@property (nonatomic, copy) NSString *snippet;
 @end
 
 @interface PDFCancelToken : NSObject
@@ -66,9 +62,10 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 // Table of Contents & Text Search
 - (NSArray<PDFOutlineItem *> *)outlineItems;
 - (NSString *)extractTextForPage:(NSInteger)index;
-- (NSArray<PDFSearchMatch *> *)searchForQuery:(NSString *)query
-                                  cancelToken:(PDFCancelToken *)token
-                                     progress:(void (^)(NSInteger scanned, NSInteger total))progressBlock;
+// Returns nil when cancelled. The list is bounded: see PDFSearchMaxHitsPerPage and PDFSearchMaxResults.
+- (PDFSearchResults *)searchForQuery:(NSString *)query
+                         cancelToken:(PDFCancelToken *)token
+                            progress:(void (^)(NSInteger scanned, NSInteger total))progressBlock;
 
 // Vector PDF Export & Notebook Creation
 - (BOOL)exportAnnotatedPDFToPath:(NSString *)outputPath

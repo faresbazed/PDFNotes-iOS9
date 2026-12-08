@@ -41,6 +41,7 @@ For iOS 9 TLS compatibility, the updater supplements the system roots for GitHub
 - `src/ReaderViewController.h`, `src/ReaderViewController.m` — Virtualized reader viewport (`~3–4` active pages in RAM regardless of document length), rotation-safe scroll anchors, responsive floating dock, 9-swatch + rainbow hue & thickness style panel, in-PDF text search bar, and vector export options.
 - `src/LibraryViewController.h`, `src/LibraryViewController.m` — Cover thumbnails, live search across folders, sorting, built-in Blank/Ruled/Grid/Dotted/Cornell notebook generator, folder creation, and annotation-preserving Rename/Move/Duplicate/Delete.
 - `src/PDFDesignTokens.h`, `src/PDFDesignTokens.m`, `src/PDFTheme.h`, `src/PDFTheme.m` — Shared semantic color roles, type scale, spacing and dock metrics (UIKit-free and host-tested), plus their `UIColor`/`UIFont` accessors.
+- `src/PDFTextSearch.h`, `src/PDFTextSearch.m` — UIKit-free in-PDF search matching (snippets, 5-per-page and 200-result limits) and the result, limit and no-text-layer messages; host-tested.
 - `src/PDFIcons.h`, `src/PDFIcons.m` — 20 CoreGraphics vector template icons.
 - `src/AppDelegate.h`, `src/AppDelegate.m`, `src/main.m` — App lifecycle & external `"Copy to PDF Notes"` / `Inbox` import handling.
 - `Resources/` — `Info.plist` and app icons.

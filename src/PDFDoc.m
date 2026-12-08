@@ -8,9 +8,6 @@
 @implementation PDFOutlineItem
 @end
 
-@implementation PDFSearchMatch
-@end
-
 @implementation PDFCancelToken
 - (void)cancel {
     self.cancelled = YES;
@@ -866,54 +863,44 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     }
 }
 
-- (NSArray<PDFSearchMatch *> *)searchForQuery:(NSString *)query
-                                  cancelToken:(PDFCancelToken *)token
-                                     progress:(void (^)(NSInteger scanned, NSInteger total))progressBlock {
+- (PDFSearchResults *)searchForQuery:(NSString *)query
+                         cancelToken:(PDFCancelToken *)token
+                            progress:(void (^)(NSInteger scanned, NSInteger total))progressBlock {
     NSString *trimmed = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (trimmed.length == 0 || _pageCount <= 0) return @[];
+    PDFSearchResults *results = [[PDFSearchResults alloc] init];
+    results.matches = @[];
+    results.pageCount = _pageCount;
+    if (trimmed.length == 0 || _pageCount <= 0) return results;
 
     NSMutableArray<PDFSearchMatch *> *matches = [NSMutableArray array];
+    NSInteger withText = 0, overLimit = 0, scanned = 0;
     for (NSInteger i = 0; i < _pageCount; i++) {
-        if (token && token.isCancelled) return @[];
+        if (token && token.isCancelled) return nil;
         @autoreleasepool {
             NSString *pageText = [self extractTextForPage:i];
-            if (pageText.length > 0) {
-                NSRange searchRange = NSMakeRange(0, pageText.length);
-                NSUInteger pageHits = 0;
-                while (searchRange.location < pageText.length && pageHits < 5) {
-                    NSRange found = [pageText rangeOfString:trimmed
-                                                    options:(NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch)
-                                                      range:searchRange];
-                    if (found.location == NSNotFound) break;
-
-                    NSInteger start = MAX(0, (NSInteger)found.location - 32);
-                    NSInteger end = MIN((NSInteger)pageText.length, (NSInteger)(found.location + found.length + 48));
-                    NSString *rawSnippet = [pageText substringWithRange:NSMakeRange((NSUInteger)start, (NSUInteger)(end - start))];
-                    NSArray *parts = [rawSnippet componentsSeparatedByCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-                    NSMutableArray *nonEmpty = [NSMutableArray array];
-                    for (NSString *p in parts) {
-                        if (p.length > 0) [nonEmpty addObject:p];
-                    }
-                    NSString *cleanSnippet = [nonEmpty componentsJoinedByString:@" "];
-                    if (start > 0) cleanSnippet = [@"…" stringByAppendingString:cleanSnippet];
-                    if (end < (NSInteger)pageText.length) cleanSnippet = [cleanSnippet stringByAppendingString:@"…"];
-
-                    PDFSearchMatch *m = [[PDFSearchMatch alloc] init];
-                    m.pageIndex = i;
-                    m.snippet = cleanSnippet;
-                    [matches addObject:m];
-                    pageHits++;
-
-                    searchRange.location = found.location + MAX((NSUInteger)1, found.length);
-                    searchRange.length = pageText.length - searchRange.location;
-                }
+            if (PDFSearchTextHasContent(pageText)) {
+                withText++;
+                if (PDFSearchAppendPageMatches(pageText, trimmed, i, PDFSearchMaxHitsPerPage, matches)) overLimit++;
             }
         }
+        scanned = i + 1;
         if (progressBlock && ((i % 4 == 0) || i == _pageCount - 1)) {
-            progressBlock(i + 1, _pageCount);
+            progressBlock(scanned, _pageCount);
+        }
+        if (matches.count >= PDFSearchMaxResults && scanned < _pageCount) {
+            results.stoppedAtResultLimit = YES;
+            break;
         }
     }
-    return matches;
+    if (matches.count > PDFSearchMaxResults) {
+        [matches removeObjectsInRange:NSMakeRange(PDFSearchMaxResults, matches.count - PDFSearchMaxResults)];
+        results.stoppedAtResultLimit = YES;
+    }
+    results.matches = matches;
+    results.pagesScanned = scanned;
+    results.pagesWithText = withText;
+    results.pagesOverLimit = overLimit;
+    return results;
 }
 
 #pragma mark - Memory-Safe Streaming Vector PDF Export
