@@ -265,10 +265,15 @@ static void TestSaveFailureFeedback(void) {
     [store addStroke:MakeStroke(Stroke.class, 3) onPage:0];
     Check(![store flushSynchronously] && store.saveFailing && store.lastSaveError && saveStateChanges == 3,
           "a failed explicit flush is reported too");
+    before = store.snapshots;
+    SpinUntil(^BOOL{ return store.snapshots > before; }, 1.5);
+    Check(store.snapshots == before, "an explicit flush stops the store's own retries");
+    [store markDirty];
     [fm removeItemAtPath:path error:NULL];
-    Check([store flushSynchronously] && !store.saveFailing && saveStateChanges == 4 &&
+    SpinUntil(^BOOL{ return !store.saveFailing; }, 4);
+    Check(!store.saveFailing && saveStateChanges == 4 &&
           [[[[TempStore alloc] initWithPDFPath:pdf] strokesForPage:0] count] == 3,
-          "a successful explicit flush clears the failure");
+          "marking the store dirty after a failed flush restarts the retries, which then save and clear the failure");
     [[NSNotificationCenter defaultCenter] removeObserver:observer];
 }
 

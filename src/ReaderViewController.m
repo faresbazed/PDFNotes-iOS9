@@ -1059,8 +1059,15 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     return reason.length ? [NSString stringWithFormat:@"%@\n\n%@", reason, advice] : advice;
 }
 
+// A flush cancels the store's own retries. While the reader stays open, a failed one starts them again.
+- (BOOL)flushStoreKeepingRetries {
+    if ([_store flushSynchronously]) return YES;
+    [_store markDirty];
+    return NO;
+}
+
 - (void)saveWarningTapped {
-    if ([_store flushSynchronously]) return;
+    if ([self flushStoreKeepingRetries]) return;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Changes Not Saved"
                                                                    message:[self saveFailureMessage]
                                                             preferredStyle:UIAlertControllerStyleAlert];
@@ -1853,7 +1860,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 #pragma mark - Navigation Grid, Reader Options & In-PDF Search
 
 - (void)backTapped {
-    if (_store && ![_store flushSynchronously]) {
+    if (_store && ![self flushStoreKeepingRetries]) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Annotations Not Saved"
                                                                        message:[[self saveFailureMessage] stringByAppendingString:@"\n\nIf you leave now, unsaved changes may be lost."]
                                                                 preferredStyle:UIAlertControllerStyleAlert];
@@ -2331,7 +2338,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 - (void)shareTapped {
     if (!_pagesReady || _exportCancelToken) return;
     if (_panelOpen) [self setStylePanelOpen:NO animated:NO];
-    [_store flushSynchronously];
+    [self flushStoreKeepingRetries];
 
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Export & Share PDF"
                                                                 message:@"Annotated exports keep crisp vector text and blend highlights cleanly."
