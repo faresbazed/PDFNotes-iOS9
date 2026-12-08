@@ -935,8 +935,11 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _searchContainer.frame = CGRectMake(searchX, CGRectGetMaxY(_dockContainer.frame) + 8.0f, searchW, 44.0f);
     CGFloat controlsW = 226.0f;
     _searchBar.frame = CGRectMake(4.0f, 4.0f, MAX(110.0f, searchW - controlsW - 8.0f), 36.0f);
-    _searchStatusLabel.frame = CGRectMake(CGRectGetMaxX(_searchBar.frame) + 2.0f, 0.0f, 88.0f, 44.0f);
     _searchPrevBtn.frame = CGRectMake(searchW - 136.0f, 0.0f, PDFMinTouchTarget, 44.0f);
+    // On a narrow reader the field keeps its minimum width and the status shrinks instead of sliding under the arrows.
+    CGFloat statusX = CGRectGetMaxX(_searchBar.frame) + 2.0f;
+    CGFloat statusW = MAX(0.0f, MIN(88.0f, CGRectGetMinX(_searchPrevBtn.frame) - statusX - 2.0f));
+    _searchStatusLabel.frame = CGRectMake(statusX, 0.0f, statusW, 44.0f);
     _searchNextBtn.frame = CGRectMake(searchW - 92.0f, 0.0f, PDFMinTouchTarget, 44.0f);
     _searchCloseBtn.frame = CGRectMake(searchW - 48.0f, 0.0f, PDFMinTouchTarget, 44.0f);
 
