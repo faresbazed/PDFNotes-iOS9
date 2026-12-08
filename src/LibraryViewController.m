@@ -11,6 +11,7 @@
 #import "LibraryFavorites.h"
 #import "LibraryListing.h"
 #import "AnnotationFiles.h"
+#import "PDFTheme.h"
 
 typedef NS_ENUM(NSInteger, LibrarySortOrder) {
     LibrarySortByName = 0,
@@ -26,6 +27,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 @property (nonatomic, strong) UILabel *metaLbl;
 @property (nonatomic, strong) UILabel *badgeLbl;
 @property (nonatomic, strong) PDFCancelToken *detailToken;
++ (CGFloat)rowHeight;
+- (void)applyFonts;
 @end
 
 @implementation PDFLibraryCell
@@ -40,45 +43,63 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [self.contentView addSubview:_coverView];
 
         _titleLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-        _titleLbl.font = [UIFont boldSystemFontOfSize:15.5f];
-        _titleLbl.textColor = [UIColor colorWithWhite:0.10f alpha:1.0f];
+        _titleLbl.textColor = PDFColor(PDFColorTextPrimary);
         [self.contentView addSubview:_titleLbl];
 
         _metaLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-        _metaLbl.font = [UIFont systemFontOfSize:12.5f];
-        _metaLbl.textColor = [UIColor colorWithWhite:0.46f alpha:1.0f];
+        _metaLbl.textColor = PDFColor(PDFColorTextSecondary);
         [self.contentView addSubview:_metaLbl];
 
         _badgeLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-        _badgeLbl.font = [UIFont boldSystemFontOfSize:11.0f];
-        _badgeLbl.textColor = [UIColor colorWithRed:0.12f green:0.45f blue:0.92f alpha:1.0f];
-        _badgeLbl.backgroundColor = [UIColor colorWithRed:0.14f green:0.48f blue:0.96f alpha:0.12f];
+        _badgeLbl.textColor = PDFColor(PDFColorAccent);
+        _badgeLbl.backgroundColor = PDFColor(PDFColorAccentFill);
         _badgeLbl.textAlignment = NSTextAlignmentCenter;
         _badgeLbl.layer.cornerRadius = 6.0f;
         _badgeLbl.clipsToBounds = YES;
         _badgeLbl.hidden = YES;
         [self.contentView addSubview:_badgeLbl];
+        [self applyFonts];
     }
     return self;
+}
+
+- (void)applyFonts {
+    _titleLbl.font = PDFFont(PDFTypeTitle);
+    _metaLbl.font = PDFFont(PDFTypeMeta);
+    _badgeLbl.font = PDFFont(PDFTypeBadge);
+}
+
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    [self applyFonts];
+}
+
++ (CGFloat)rowHeight {
+    CGFloat text = ceil(PDFFont(PDFTypeTitle).lineHeight) + PDFSpaceHalf + ceil(PDFFont(PDFTypeMeta).lineHeight);
+    return MAX(68.0f, text + PDFSpace3);
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize sz = self.contentView.bounds.size;
-    _coverView.frame = CGRectMake(14.0f, floorf((float)((sz.height - 52.0f) * 0.5f)), 40.0f, 52.0f);
+    _coverView.frame = CGRectMake(PDFSpace2, floorf((float)((sz.height - 52.0f) * 0.5f)), 40.0f, 52.0f);
 
-    CGFloat rightEdge = sz.width - 12.0f;
+    CGFloat rightEdge = sz.width - PDFSpace2;
     if (!_badgeLbl.hidden) {
         [_badgeLbl sizeToFit];
-        CGFloat bw = _badgeLbl.bounds.size.width + 14.0f;
-        _badgeLbl.frame = CGRectMake(rightEdge - bw, floorf((float)((sz.height - 22.0f) * 0.5f)), bw, 22.0f);
-        rightEdge = _badgeLbl.frame.origin.x - 8.0f;
+        CGFloat bw = _badgeLbl.bounds.size.width + PDFSpace2;
+        CGFloat bh = ceil(_badgeLbl.font.lineHeight) + PDFSpace1;
+        _badgeLbl.frame = CGRectMake(rightEdge - bw, floorf((float)((sz.height - bh) * 0.5f)), bw, bh);
+        rightEdge = _badgeLbl.frame.origin.x - PDFSpace1;
     }
 
-    CGFloat textX = 66.0f;
+    CGFloat textX = CGRectGetMaxX(_coverView.frame) + PDFSpace2 - PDFSpaceHalf;
     CGFloat textW = MAX(80.0f, rightEdge - textX);
-    _titleLbl.frame = CGRectMake(textX, 13.0f, textW, 21.0f);
-    _metaLbl.frame = CGRectMake(textX, 36.0f, textW, 18.0f);
+    CGFloat titleH = ceil(_titleLbl.font.lineHeight);
+    CGFloat metaH = ceil(_metaLbl.font.lineHeight);
+    CGFloat top = floorf((float)((sz.height - titleH - PDFSpaceHalf - metaH) * 0.5f));
+    _titleLbl.frame = CGRectMake(textX, top, textW, titleH);
+    _metaLbl.frame = CGRectMake(textX, top + titleH + PDFSpaceHalf, textW, metaH);
 }
 
 @end
@@ -93,10 +114,10 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 - (instancetype)init {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        self.backgroundColor = [UIColor colorWithWhite:0.95f alpha:1.0f];
+        self.backgroundColor = PDFColor(PDFColorBackground);
         _messageLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _messageLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-        _messageLabel.textColor = [UIColor colorWithWhite:0.30f alpha:1.0f];
+        _messageLabel.textColor = PDFColor(PDFColorTextSecondary);
         _messageLabel.textAlignment = NSTextAlignmentCenter;
         _messageLabel.numberOfLines = 0;
         [self addSubview:_messageLabel];
@@ -186,7 +207,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.95f green:0.95f blue:0.97f alpha:1.0f];
+    self.view.backgroundColor = PDFColor(PDFColorBackground);
 
     self.title = [self isRootLibrary] ? @"PDF Notes" : [_directoryPath lastPathComponent];
     if ([self isRootLibrary]) {
@@ -209,13 +230,20 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                                                                 style:UIBarButtonItemStylePlain
                                                                target:self
                                                                action:@selector(sortButtonTapped:)];
-    self.navigationItem.rightBarButtonItems = @[ _addButton, sortBtn ];
+    UIBarButtonItem *toolsBtn = [[UIBarButtonItem alloc] initWithImage:PDFIconMore()
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(libraryToolsTapped:)];
+    _addButton.accessibilityLabel = @"Create or import";
+    sortBtn.accessibilityLabel = @"Sort library";
+    toolsBtn.accessibilityLabel = @"Library tools";
+    self.navigationItem.rightBarButtonItems = @[ _addButton, sortBtn, toolsBtn ];
 
     _tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _tableView.dataSource = self;
     _tableView.delegate = self;
-    _tableView.rowHeight = 68.0f;
+    _tableView.rowHeight = [PDFLibraryCell rowHeight];
     _tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
     [_tableView registerClass:[PDFLibraryCell class] forCellReuseIdentifier:@"LibCell"];
     [self.view addSubview:_tableView];
@@ -240,6 +268,19 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                                              selector:@selector(appDidBecomeActive)
                                                  name:UIApplicationDidBecomeActiveNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(contentSizeCategoryDidChange)
+                                                 name:UIContentSizeCategoryDidChangeNotification
+                                               object:nil];
+}
+
+- (void)contentSizeCategoryDidChange {
+    _tableView.rowHeight = [PDFLibraryCell rowHeight];
+    for (PDFLibraryCell *cell in _tableView.visibleCells) {
+        [cell applyFonts];
+        [cell setNeedsLayout];
+    }
+    [_tableView reloadData];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -497,6 +538,18 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [ac addAction:[UIAlertAction actionWithTitle:@"How to Import PDFs…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf showImportHelpAlert];
     }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+
+    ac.popoverPresentationController.barButtonItem = sender;
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
+// Maintenance lives apart from creating and importing documents.
+- (void)libraryToolsTapped:(UIBarButtonItem *)sender {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Library Tools"
+                                                                message:nil
+                                                         preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
     [ac addAction:[UIAlertAction actionWithTitle:@"Back Up Library…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         [weakSelf showBackupOptions:sender];
     }]];
@@ -728,8 +781,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     cell.accessoryType = folder ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
     cell.coverView.backgroundColor = folder ? [UIColor clearColor] : [UIColor whiteColor];
     cell.coverView.layer.borderWidth = folder ? 0.0f : 0.8f;
-    cell.coverView.layer.borderColor = [UIColor colorWithWhite:0.80f alpha:1.0f].CGColor;
-    cell.coverView.tintColor = folder ? [UIColor colorWithRed:0.20f green:0.54f blue:0.96f alpha:1.0f] : nil;
+    cell.coverView.layer.borderColor = PDFColor(PDFColorSeparator).CGColor;
+    cell.coverView.tintColor = folder ? PDFColor(PDFColorAccent) : nil;
     cell.coverView.image = folder ? PDFIconFolder() : [_coverCache objectForKey:path];
     [self updateDetailLabels:cell item:item];
 
@@ -863,7 +916,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [tableView setEditing:NO animated:YES];
         [weakSelf promptRenameItem:item];
     }];
-    ren.backgroundColor = [UIColor colorWithRed:0.20f green:0.54f blue:0.96f alpha:1.0f];
+    ren.backgroundColor = PDFColor(PDFColorAccent);
 
     if (!item.isDirectory) {
         UITableViewRowAction *mov = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal
