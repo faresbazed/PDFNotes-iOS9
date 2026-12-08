@@ -11,6 +11,7 @@
 
 static const CGFloat kDockTop = 24.0f;
 static const NSInteger kDockCaptionTag = 7001;
+static const CGFloat kSearchResultRowHeight = 56.0f;
 
 static NSString *const kPrefToolKey         = @"reader.tool";
 static NSString *const kPrefAutoTrimKey     = @"reader.autoTrim";
@@ -78,7 +79,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 @end
 
-@interface ReaderViewController () <UIScrollViewDelegate, PageViewDelegate, UIGestureRecognizerDelegate, UISearchBarDelegate>
+@interface ReaderViewController () <UIScrollViewDelegate, PageViewDelegate, UIGestureRecognizerDelegate, UISearchBarDelegate,
+                                    UITableViewDataSource, UITableViewDelegate>
 @end
 
 @implementation ReaderViewController {
@@ -155,7 +157,11 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     // In-PDF Search bar
     UIView *_searchContainer;
     UISearchBar *_searchBar;
-    UILabel *_searchStatusLabel;
+    UIButton *_searchStatusBtn;
+    UIView *_searchResultsPanel;
+    UILabel *_searchNoticeLabel;
+    UITableView *_searchResultsTable;
+    PDFSearchResults *_searchResults;
     UIButton *_searchPrevBtn;
     UIButton *_searchNextBtn;
     PDFCancelToken *_searchToken;
@@ -855,13 +861,17 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _searchBar.delegate = self;
     [_searchContainer addSubview:_searchBar];
 
-    _searchStatusLabel = [[UILabel alloc] initWithFrame:CGRectMake(258.0f, 0.0f, 92.0f, 44.0f)];
-    _searchStatusLabel.font = PDFFont(PDFTypeMeta);
-    _searchStatusLabel.adjustsFontSizeToFitWidth = YES;
-    _searchStatusLabel.minimumScaleFactor = 0.75f;
-    _searchStatusLabel.textColor = PDFColor(PDFColorChromeContentSecondary);
-    _searchStatusLabel.textAlignment = NSTextAlignmentRight;
-    [_searchContainer addSubview:_searchStatusLabel];
+    // The status doubles as the toggle for the results list.
+    _searchStatusBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    _searchStatusBtn.frame = CGRectMake(258.0f, 0.0f, 92.0f, 44.0f);
+    _searchStatusBtn.titleLabel.font = PDFFont(PDFTypeMeta);
+    _searchStatusBtn.titleLabel.adjustsFontSizeToFitWidth = YES;
+    _searchStatusBtn.titleLabel.minimumScaleFactor = 0.75f;
+    [_searchStatusBtn setTitleColor:PDFColor(PDFColorChromeContentSecondary) forState:UIControlStateNormal];
+    _searchStatusBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+    _searchStatusBtn.accessibilityHint = @"Shows or hides the list of results.";
+    [_searchStatusBtn addTarget:self action:@selector(searchStatusTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_searchContainer addSubview:_searchStatusBtn];
 
     _searchPrevBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [_searchPrevBtn setTitle:@"◀" forState:UIControlStateNormal];
@@ -888,6 +898,31 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     closeSearch.frame = CGRectMake(424.0f, 4.0f, 32.0f, 36.0f);
     [closeSearch addTarget:self action:@selector(closeSearchTapped) forControlEvents:UIControlEventTouchUpInside];
     [_searchContainer addSubview:closeSearch];
+
+    _searchResultsPanel = [[UIView alloc] initWithFrame:CGRectZero];
+    _searchResultsPanel.backgroundColor = PDFColor(PDFColorChromePanel);
+    _searchResultsPanel.layer.cornerRadius = PDFRadiusPanel;
+    _searchResultsPanel.layer.borderWidth = 0.5f;
+    _searchResultsPanel.layer.borderColor = PDFColor(PDFColorChromeBorder).CGColor;
+    _searchResultsPanel.clipsToBounds = YES;
+    _searchResultsPanel.hidden = YES;
+    [self.view addSubview:_searchResultsPanel];
+
+    _searchNoticeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _searchNoticeLabel.font = PDFFont(PDFTypeMeta);
+    _searchNoticeLabel.textColor = PDFColor(PDFColorChromeContent);
+    _searchNoticeLabel.numberOfLines = 0;
+    [_searchResultsPanel addSubview:_searchNoticeLabel];
+
+    _searchResultsTable = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    _searchResultsTable.dataSource = self;
+    _searchResultsTable.delegate = self;
+    _searchResultsTable.backgroundColor = [UIColor clearColor];
+    _searchResultsTable.separatorColor = PDFColor(PDFColorChromeBorder);
+    _searchResultsTable.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    _searchResultsTable.rowHeight = kSearchResultRowHeight;
+    _searchResultsTable.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
+    [_searchResultsPanel addSubview:_searchResultsTable];
 }
 
 #pragma mark - Responsive Layout & Rotation Preservation
@@ -939,9 +974,10 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     // On a narrow reader the field keeps its minimum width and the status shrinks instead of sliding under the arrows.
     CGFloat statusX = CGRectGetMaxX(_searchBar.frame) + 2.0f;
     CGFloat statusW = MAX(0.0f, MIN(88.0f, CGRectGetMinX(_searchPrevBtn.frame) - statusX - 2.0f));
-    _searchStatusLabel.frame = CGRectMake(statusX, 0.0f, statusW, 44.0f);
+    _searchStatusBtn.frame = CGRectMake(statusX, 0.0f, statusW, 44.0f);
     _searchNextBtn.frame = CGRectMake(searchW - 92.0f, 0.0f, PDFMinTouchTarget, 44.0f);
     _searchCloseBtn.frame = CGRectMake(searchW - 48.0f, 0.0f, PDFMinTouchTarget, 44.0f);
+    [self layoutSearchResultsPanel];
 
     // Loading overlay subviews
     CGFloat cx = boundsSz.width * 0.5f;
@@ -1254,7 +1290,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     if (gestureRecognizer != _undoTap && _tool != ReaderToolScroll) return NO;
     UIView *hit = touch.view;
     while (hit && hit != self.view) {
-        if (hit == _dockContainer || hit == _stylePanel || hit == _searchContainer ||
+        if (hit == _dockContainer || hit == _stylePanel || hit == _searchContainer || hit == _searchResultsPanel ||
             hit == _pagePillBtn || hit == _edgeTab ||
             [NSStringFromClass([hit class]) isEqualToString:@"PDFNoteBadgeView"]) {
             return NO;
@@ -1777,17 +1813,26 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         [self layoutHUDChrome];
         [_searchBar becomeFirstResponder];
     } else {
-        [_searchToken cancel];
+        [self cancelRunningSearch];
         [_searchBar resignFirstResponder];
+        _searchResultsPanel.hidden = YES;
         [self resetHideTimer];
     }
 }
 
-- (void)closeSearchTapped {
+// A cancelled scan must not leave "Scanning…" behind for the next time the bar opens.
+- (void)cancelRunningSearch {
+    if (!_searchToken) return;
     [_searchToken cancel];
     _searchToken = nil;
+    [self setSearchStatus:@""];
+}
+
+- (void)closeSearchTapped {
+    [self cancelRunningSearch];
     [_searchBar resignFirstResponder];
     _searchContainer.hidden = YES;
+    _searchResultsPanel.hidden = YES;
     [self resetHideTimer];
 }
 
@@ -1796,50 +1841,110 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     [self performPDFSearch:searchBar.text];
 }
 
+- (void)setSearchStatus:(NSString *)text {
+    [_searchStatusBtn setTitle:text forState:UIControlStateNormal];
+    _searchStatusBtn.accessibilityLabel = text.length > 0 ? [@"Search results: " stringByAppendingString:text] : nil;
+    _searchStatusBtn.enabled = _searchResults != nil;
+}
+
 - (void)performPDFSearch:(NSString *)query {
     [_searchToken cancel];
+    _searchToken = nil;
+    _searchResults = nil;
     _searchMatches = @[];
     _currentMatchIndex = -1;
+    [_searchResultsTable reloadData];
+    _searchResultsPanel.hidden = YES;
 
     NSString *trimmed = [query stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (trimmed.length == 0) {
-        _searchStatusLabel.text = @"";
+        [self setSearchStatus:@""];
         return;
     }
 
-    _searchStatusLabel.text = @"Scanning…";
+    [self setSearchStatus:@"Scanning…"];
     PDFCancelToken *token = [[PDFCancelToken alloc] init];
     _searchToken = token;
     PDFDoc *doc = _doc;
 
     __weak typeof(self) weakSelf = self;
     dispatch_async([PDFDoc utilityQueue], ^{
-        NSArray<PDFSearchMatch *> *results = [doc searchForQuery:trimmed cancelToken:token progress:^(NSInteger scanned, NSInteger total) {
+        PDFSearchResults *results = [doc searchForQuery:trimmed cancelToken:token progress:^(NSInteger scanned, NSInteger total) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(self) sSelf = weakSelf;
                 if (!sSelf || sSelf->_searchToken != token || token.isCancelled) return;
-                sSelf->_searchStatusLabel.text = [NSString stringWithFormat:@"%ld/%ld…", (long)scanned, (long)total];
+                [sSelf setSearchStatus:[NSString stringWithFormat:@"%ld/%ld…", (long)scanned, (long)total]];
             });
         }];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(self) sSelf = weakSelf;
-            if (!sSelf || sSelf->_searchToken != token || token.isCancelled) return;
+            if (!sSelf || sSelf->_searchToken != token || token.isCancelled || !results) return;
             sSelf->_searchToken = nil;
-            sSelf->_searchMatches = results ?: @[];
-            if (sSelf->_searchMatches.count == 0) {
-                sSelf->_searchStatusLabel.text = @"0 matches";
-            } else {
-                sSelf->_currentMatchIndex = 0;
-                [sSelf navigateToCurrentSearchMatch];
-            }
+            [sSelf showSearchResults:results];
         });
     });
 }
 
+- (void)showSearchResults:(PDFSearchResults *)results {
+    _searchResults = results;
+    _searchMatches = results.matches ?: @[];
+    _currentMatchIndex = -1;
+    _searchNoticeLabel.text = PDFSearchNoticeText(results);
+    [_searchResultsTable reloadData];
+    [_searchResultsTable setContentOffset:CGPointZero animated:NO];
+    [self setSearchStatus:PDFSearchStatusText(results, _currentMatchIndex)];
+    _searchResultsPanel.hidden = NO;
+    [self layoutSearchResultsPanel];
+    if (_searchMatches.count > 0) {
+        // As before, the first match is shown right away; the list stays open to pick another.
+        _currentMatchIndex = 0;
+        [self navigateToCurrentSearchMatch];
+    }
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification,
+                                    _searchMatches.count > 0 ? _searchResultsTable : _searchNoticeLabel);
+}
+
+- (void)layoutSearchResultsPanel {
+    if (_searchResultsPanel.hidden) return;
+    CGRect bar = _searchContainer.frame;
+    CGFloat w = bar.size.width;
+    CGFloat y = CGRectGetMaxY(bar) + PDFSpaceHalf;
+    CGFloat available = MAX(kSearchResultRowHeight, self.view.bounds.size.height - y - 60.0f);
+
+    CGFloat noticeH = 0.0f;
+    if (_searchNoticeLabel.text.length > 0) {
+        CGSize fit = [_searchNoticeLabel sizeThatFits:CGSizeMake(w - PDFSpace2 * 2.0f, CGFLOAT_MAX)];
+        noticeH = MIN(ceil(fit.height) + PDFSpace1 * 2.0f, available);
+    }
+    _searchNoticeLabel.frame = CGRectMake(PDFSpace2, PDFSpace1, w - PDFSpace2 * 2.0f, MAX(0.0f, noticeH - PDFSpace1 * 2.0f));
+
+    CGFloat rows = (CGFloat)_searchMatches.count * kSearchResultRowHeight;
+    CGFloat tableH = MAX(0.0f, MIN(rows, MIN(kSearchResultRowHeight * 6.0f, available - noticeH)));
+    _searchResultsTable.frame = CGRectMake(0.0f, noticeH, w, tableH);
+    _searchResultsTable.hidden = _searchMatches.count == 0;
+    _searchResultsPanel.frame = CGRectMake(bar.origin.x, y, w, noticeH + tableH);
+}
+
+- (void)searchStatusTapped {
+    if (!_searchResults) return;
+    [_searchBar resignFirstResponder];
+    _searchResultsPanel.hidden = !_searchResultsPanel.hidden;
+    [self layoutSearchResultsPanel];
+    [self scrollSearchResultsToCurrentMatch];
+}
+
+- (void)scrollSearchResultsToCurrentMatch {
+    if (_searchResultsPanel.hidden || _currentMatchIndex < 0 || (NSUInteger)_currentMatchIndex >= _searchMatches.count) return;
+    NSIndexPath *ip = [NSIndexPath indexPathForRow:_currentMatchIndex inSection:0];
+    [_searchResultsTable selectRowAtIndexPath:ip animated:NO scrollPosition:UITableViewScrollPositionNone];
+    [_searchResultsTable scrollToRowAtIndexPath:ip atScrollPosition:UITableViewScrollPositionNone animated:YES];
+}
+
 - (void)searchPrevTapped {
     if (_searchMatches.count == 0) return;
-    _currentMatchIndex = (_currentMatchIndex - 1 + (NSInteger)_searchMatches.count) % (NSInteger)_searchMatches.count;
+    NSInteger count = (NSInteger)_searchMatches.count;
+    _currentMatchIndex = _currentMatchIndex < 0 ? count - 1 : (_currentMatchIndex - 1 + count) % count;
     [self navigateToCurrentSearchMatch];
 }
 
@@ -1852,10 +1957,55 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 - (void)navigateToCurrentSearchMatch {
     if (_currentMatchIndex < 0 || (NSUInteger)_currentMatchIndex >= _searchMatches.count) return;
     PDFSearchMatch *m = _searchMatches[(NSUInteger)_currentMatchIndex];
-    _searchStatusLabel.text = [NSString stringWithFormat:@"%ld / %lu", (long)(_currentMatchIndex + 1), (unsigned long)_searchMatches.count];
+    [self setSearchStatus:PDFSearchStatusText(_searchResults, _currentMatchIndex)];
+    [self scrollSearchResultsToCurrentMatch];
     [self navigateToPage:m.pageIndex];
     PageView *pv = [self ensurePageViewLoadedAtIndex:m.pageIndex];
     [pv pulseHighlightBanner:m.snippet];
+}
+
+#pragma mark - Search Results List
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)_searchMatches.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"SearchResult"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"SearchResult"];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.textLabel.textColor = PDFColor(PDFColorChromeContent);
+        cell.detailTextLabel.textColor = PDFColor(PDFColorChromeContentSecondary);
+        cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        UIView *selected = [[UIView alloc] initWithFrame:CGRectZero];
+        selected.backgroundColor = PDFColor(PDFColorAccent);
+        cell.selectedBackgroundView = selected;
+    }
+    PDFSearchMatch *m = _searchMatches[(NSUInteger)indexPath.row];
+    cell.textLabel.font = PDFFont(PDFTypeBodyStrong);
+    cell.textLabel.text = [NSString stringWithFormat:@"Page %ld", (long)(m.pageIndex + 1)];
+
+    NSString *snippet = m.snippet ?: @"";
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
+        initWithString:snippet attributes:@{ NSFontAttributeName: PDFFont(PDFTypeMeta) }];
+    if (NSMaxRange(m.matchRange) <= snippet.length && m.matchRange.length > 0) {
+        [text addAttributes:@{ NSFontAttributeName: [UIFont boldSystemFontOfSize:PDFFont(PDFTypeMeta).pointSize],
+                               NSForegroundColorAttributeName: [UIColor whiteColor] }
+                      range:m.matchRange];
+    }
+    cell.detailTextLabel.attributedText = text;
+    cell.accessibilityLabel = [NSString stringWithFormat:@"Page %ld. %@", (long)(m.pageIndex + 1), snippet];
+    cell.accessibilityHint = @"Goes to this match.";
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ((NSUInteger)indexPath.row >= _searchMatches.count) return;
+    _currentMatchIndex = indexPath.row;
+    // The list covers part of the page, so it closes on selection; the status reopens it.
+    _searchResultsPanel.hidden = YES;
+    [self navigateToCurrentSearchMatch];
 }
 
 #pragma mark - PageViewDelegate & Text Notes Editor

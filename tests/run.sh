@@ -28,3 +28,6 @@ build/tests/update-release-tests
 clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
     tests/PDFDesignTokensTests.m src/PDFDesignTokens.m -o build/tests/design-token-tests $(gnustep-config --base-libs) -lm
 build/tests/design-token-tests
+clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
+    tests/PDFTextSearchTests.m src/PDFTextSearch.m -o build/tests/pdf-text-search-tests $(gnustep-config --base-libs)
+build/tests/pdf-text-search-tests
