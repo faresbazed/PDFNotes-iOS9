@@ -159,6 +159,10 @@ NSArray<NSString *> *PDFLibraryRecentPaths(NSString *documents, NSUserDefaults *
     return paths;
 }
 
+BOOL PDFLibraryHasStoredRecents(NSString *documents, NSUserDefaults *defaults) {
+    return SavedRecents(documents, defaults).count > 0;
+}
+
 void PDFNoteLibraryRecent(NSString *path, NSString *documents, NSUserDefaults *defaults) {
     NSString *relative = RelativeEntry(path, documents, nil);
     if (![relative.pathExtension.lowercaseString isEqualToString:@"pdf"] || !OpenablePDF(path, documents)) return;

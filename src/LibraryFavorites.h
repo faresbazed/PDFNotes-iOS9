@@ -15,6 +15,8 @@ void PDFRelocateLibraryContinueReadingPath(NSString *from, NSString *to, BOOL di
 extern const NSUInteger PDFLibraryMaxRecents;
 // Most recent first; only PDFs that can be opened now. Unavailable entries stay stored.
 NSArray<NSString *> *PDFLibraryRecentPaths(NSString *documents, NSUserDefaults *defaults);
+// YES while anything is stored, including PDFs that are unavailable now, so the list can still be cleared.
+BOOL PDFLibraryHasStoredRecents(NSString *documents, NSUserDefaults *defaults);
 void PDFNoteLibraryRecent(NSString *path, NSString *documents, NSUserDefaults *defaults);
 void PDFRelocateLibraryRecents(NSString *from, NSString *to, BOOL directory, NSString *documents, NSUserDefaults *defaults);
 void PDFClearLibraryRecents(NSUserDefaults *defaults);

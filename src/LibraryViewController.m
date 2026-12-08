@@ -921,8 +921,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     if (!_continueReadingButton) return;
     _continueReadingButton.enabled = PDFLibraryContinueReadingPath([AnnotationStore documentsDirectory],
                                                                   [NSUserDefaults standardUserDefaults]) != nil;
-    _recentButton.enabled = PDFLibraryRecentPaths([AnnotationStore documentsDirectory],
-                                                  [NSUserDefaults standardUserDefaults]).count > 0;
+    _recentButton.enabled = PDFLibraryHasStoredRecents([AnnotationStore documentsDirectory],
+                                                       [NSUserDefaults standardUserDefaults]);
 }
 
 #pragma mark - Recent Files
@@ -930,13 +930,15 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 - (void)recentTapped:(UIBarButtonItem *)sender {
     NSString *docs = [AnnotationStore documentsDirectory];
     NSArray<NSString *> *paths = PDFLibraryRecentPaths(docs, [NSUserDefaults standardUserDefaults]);
-    if (!paths.count) {
+    if (!PDFLibraryHasStoredRecents(docs, [NSUserDefaults standardUserDefaults])) {
         _recentButton.enabled = NO;
         return;
     }
     [_searchBar resignFirstResponder];
+    // Unavailable PDFs stay stored and return with the file, so the list must stay clearable.
+    NSString *message = paths.count ? nil : @"None of your recent PDFs are in the library right now.";
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Recent Files"
-                                                                message:nil
+                                                                message:message
                                                          preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     for (NSString *path in paths) {

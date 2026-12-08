@@ -112,7 +112,8 @@ int main(void) { @autoreleasepool {
 
     // Recent files
     [defaults removeObjectForKey:@"library.recentPDFPaths"];
-    Check(PDFLibraryRecentPaths(docs, defaults).count == 0, "no recent files before any document is opened");
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && !PDFLibraryHasStoredRecents(docs, defaults),
+          "no recent files before any document is opened");
     PDFNoteLibraryRecent(root, docs, defaults);
     PDFNoteLibraryRecent(plain, docs, defaults);
     PDFNoteLibraryRecent(moved, docs, defaults);
@@ -148,7 +149,11 @@ int main(void) { @autoreleasepool {
           [[defaults stringArrayForKey:@"library.recentPDFPaths"] isEqualToArray:@[@"Courses/Unstarred.pdf"]],
           "deleting a PDF in the library removes it from recent files for its replacement");
     PDFRelocateLibraryRecents(backFolder, nil, YES, docs, defaults);
-    Check(PDFLibraryRecentPaths(docs, defaults).count == 0, "deleting a folder removes the recent files inside it");
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && !PDFLibraryHasStoredRecents(docs, defaults),
+          "deleting a folder removes the recent files inside it");
+    [defaults setObject:@[@"Not Here.pdf"] forKey:@"library.recentPDFPaths"];
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && PDFLibraryHasStoredRecents(docs, defaults),
+          "a list holding only unavailable PDFs still counts as stored, so it can be cleared");
 
     NSMutableArray *many = [NSMutableArray array];
     for (NSUInteger i = 0; i < PDFLibraryMaxRecents + 3; i++) {
@@ -165,7 +170,8 @@ int main(void) { @autoreleasepool {
     Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:@[[docs stringByAppendingPathComponent:@"Doc 1.pdf"]]],
           "stored recent entries that are invalid or repeated are ignored");
     PDFClearLibraryRecents(defaults);
-    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && ![defaults objectForKey:@"library.recentPDFPaths"],
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && !PDFLibraryHasStoredRecents(docs, defaults) &&
+          ![defaults objectForKey:@"library.recentPDFPaths"],
           "clearing recent files removes the stored list");
     Check([fm fileExistsAtPath:[docs stringByAppendingPathComponent:@"Doc 1.pdf"]], "clearing recent files leaves the PDFs in place");
 
