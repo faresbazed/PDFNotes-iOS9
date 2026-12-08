@@ -4,6 +4,12 @@ Lightweight, native Objective-C PDF reader, handwritten annotator, and notebook 
 
 In the library, swipe left on a PDF or notebook and tap **Favorite**, or long-press it and choose **Add to Favorites**. Tap **Favorites** at the library root to search and sort starred documents from all folders; tap **All Items** to return. Renaming or moving a document in the app keeps its star. Duplicates start unstarred.
 
+To star or unstar several documents at once, tap **Select**, tick the PDFs, then tap **Favorite** or **Unfavorite**. Only the stars change; no file is moved or deleted. Folders cannot be selected.
+
+Tap **Recent** at the library root to reopen one of the last 10 PDFs you opened. **Clear Recent List** empties the list without deleting anything.
+
+To send a PDF to another app, long-press it and choose **Share Original PDF…**. This shares the file as stored, without your ink or notes; use the reader's export for an annotated copy.
+
 ## Updating with 3uTools without losing your PDFs
 
 **Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.

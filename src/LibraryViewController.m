@@ -155,6 +155,15 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     PDFLibraryState _libraryState;
     UIBarButtonItem *_addButton;
     UIBarButtonItem *_continueReadingButton;
+    UIBarButtonItem *_recentButton;
+    UIBarButtonItem *_selectButton;
+    UIBarButtonItem *_selectAllButton;
+    UIBarButtonItem *_favoriteSelectedButton;
+    UIBarButtonItem *_unfavoriteSelectedButton;
+    NSArray<UIBarButtonItem *> *_browseLeftItems;
+    NSArray<UIBarButtonItem *> *_browseRightItems;
+    BOOL _selecting;
+    NSMutableSet<NSString *> *_selectedPaths;
 
     NSArray<PDFLibraryItem *> *_allItems;
     NSArray<PDFLibraryItem *> *_lastCompleteItems;
@@ -183,6 +192,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     if (self) {
         _directoryPath = [(directoryPath ?: [AnnotationStore documentsDirectory]) copy];
         _filteredItems = [NSMutableArray array];
+        _selectedPaths = [NSMutableSet set];
         _coverCache = [[NSCache alloc] init];
         _coverCache.countLimit = 64;
         _coverCache.totalCostLimit = 4 * 1024 * 1024;
@@ -209,7 +219,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [super viewDidLoad];
     self.view.backgroundColor = PDFColor(PDFColorBackground);
 
-    self.title = [self isRootLibrary] ? @"PDF Notes" : [_directoryPath lastPathComponent];
+    self.title = [self browseTitle];
     if ([self isRootLibrary]) {
         UIBarButtonItem *favoritesButton = [[UIBarButtonItem alloc] initWithTitle:@"Favorites"
                                                                            style:UIBarButtonItemStylePlain
@@ -219,7 +229,13 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                                                                  style:UIBarButtonItemStylePlain
                                                                 target:self
                                                                 action:@selector(continueReadingTapped)];
-        self.navigationItem.leftBarButtonItems = @[ favoritesButton, _continueReadingButton ];
+        _recentButton = [[UIBarButtonItem alloc] initWithTitle:@"Recent"
+                                                         style:UIBarButtonItemStylePlain
+                                                        target:self
+                                                        action:@selector(recentTapped:)];
+        _recentButton.accessibilityLabel = @"Recent files";
+        _browseLeftItems = @[ favoritesButton, _continueReadingButton, _recentButton ];
+        self.navigationItem.leftBarButtonItems = _browseLeftItems;
     }
 
     _addButton = [[UIBarButtonItem alloc] initWithImage:PDFIconPlus()
@@ -237,7 +253,29 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _addButton.accessibilityLabel = @"Create or import";
     sortBtn.accessibilityLabel = @"Sort library";
     toolsBtn.accessibilityLabel = @"Library tools";
-    self.navigationItem.rightBarButtonItems = @[ _addButton, sortBtn, toolsBtn ];
+    _selectButton = [[UIBarButtonItem alloc] initWithTitle:@"Select"
+                                                     style:UIBarButtonItemStylePlain
+                                                    target:self
+                                                    action:@selector(beginSelecting)];
+    _selectButton.accessibilityLabel = @"Select PDFs";
+    _selectButton.enabled = NO;
+    _browseRightItems = @[ _addButton, sortBtn, toolsBtn, _selectButton ];
+    self.navigationItem.rightBarButtonItems = _browseRightItems;
+
+    _selectAllButton = [[UIBarButtonItem alloc] initWithTitle:@"Select All"
+                                                        style:UIBarButtonItemStylePlain
+                                                       target:self
+                                                       action:@selector(selectAllTapped)];
+    _favoriteSelectedButton = [[UIBarButtonItem alloc] initWithTitle:@"Favorite"
+                                                               style:UIBarButtonItemStylePlain
+                                                              target:self
+                                                              action:@selector(favoriteSelectedTapped)];
+    _unfavoriteSelectedButton = [[UIBarButtonItem alloc] initWithTitle:@"Unfavorite"
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(unfavoriteSelectedTapped)];
+    _favoriteSelectedButton.accessibilityLabel = @"Add selected PDFs to Favorites";
+    _unfavoriteSelectedButton.accessibilityLabel = @"Remove selected PDFs from Favorites";
 
     _tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -294,6 +332,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    [self setSelecting:NO];
     _visible = NO;
     [_scan cancel];
     _scan = nil;
@@ -406,6 +445,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _libraryState = PDFLibraryStateForResults(_scan != nil, _scanStatus, _scanScope, q.length > 0, _filteredItems.count);
     [self updateLibraryStatus];
     [_tableView reloadData];
+    [self restoreSelection];
 }
 
 - (void)updateLibraryStatus {
@@ -473,7 +513,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 - (void)toggleFavoritesView:(UIBarButtonItem *)sender {
     _showingFavorites = !_showingFavorites;
     sender.title = _showingFavorites ? @"All Items" : @"Favorites";
-    self.title = _showingFavorites ? @"Favorites" : @"PDF Notes";
+    self.title = [self browseTitle];
     _searchBar.placeholder = _showingFavorites ? @"Search favorites…" : @"Search all PDFs & folders…";
     [self reloadFiles];
 }
@@ -843,7 +883,22 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 #pragma mark - Row Selection, Swipe Actions & Context Menu
 
+- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    return _selecting && _filteredItems[(NSUInteger)indexPath.row].isDirectory ? nil : indexPath;
+}
+
+- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (!_selecting) return;
+    [_selectedPaths removeObject:_filteredItems[(NSUInteger)indexPath.row].fullPath];
+    [self updateSelectionChrome];
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (_selecting) {
+        [_selectedPaths addObject:_filteredItems[(NSUInteger)indexPath.row].fullPath];
+        [self updateSelectionChrome];
+        return;
+    }
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     [_searchBar resignFirstResponder];
 
@@ -866,6 +921,191 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     if (!_continueReadingButton) return;
     _continueReadingButton.enabled = PDFLibraryContinueReadingPath([AnnotationStore documentsDirectory],
                                                                   [NSUserDefaults standardUserDefaults]) != nil;
+    _recentButton.enabled = PDFLibraryHasStoredRecents([AnnotationStore documentsDirectory],
+                                                       [NSUserDefaults standardUserDefaults]);
+}
+
+#pragma mark - Recent Files
+
+- (void)recentTapped:(UIBarButtonItem *)sender {
+    NSString *docs = [AnnotationStore documentsDirectory];
+    NSArray<NSString *> *paths = PDFLibraryRecentPaths(docs, [NSUserDefaults standardUserDefaults]);
+    if (!PDFLibraryHasStoredRecents(docs, [NSUserDefaults standardUserDefaults])) {
+        _recentButton.enabled = NO;
+        return;
+    }
+    [_searchBar resignFirstResponder];
+    // Unavailable PDFs stay stored and return with the file, so the list must stay clearable.
+    NSString *message = paths.count ? nil : @"None of your recent PDFs are in the library right now.";
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Recent Files"
+                                                                message:message
+                                                         preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSString *path in paths) {
+        [ac addAction:[UIAlertAction actionWithTitle:PDFLibraryRecentTitle(path, docs) style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf openRecentFileAtPath:path];
+        }]];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:@"Clear Recent List" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        PDFClearLibraryRecents([NSUserDefaults standardUserDefaults]);
+        [weakSelf updateContinueReadingButton];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    ac.popoverPresentationController.barButtonItem = sender;
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
+- (void)openRecentFileAtPath:(NSString *)path {
+    NSString *docs = [AnnotationStore documentsDirectory];
+    if ([[PDFVisibleLibraryTargetAttributes(path, docs, NULL) fileType] isEqualToString:NSFileTypeRegular]) {
+        [self openFileAtPath:path];
+        return;
+    }
+    [self updateContinueReadingButton];
+    [self showMessage:@"This PDF is no longer in the library. It may have been moved, renamed or deleted outside PDF Notes."
+                title:@"PDF Not Found"];
+}
+
+- (void)showMessage:(NSString *)message title:(NSString *)title {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark - Sharing
+
+// Shares the file as stored. Ink and notes live in a sidecar; the reader exports an annotated copy.
+- (void)shareOriginalItem:(PDFLibraryItem *)item sourceRect:(CGRect)sourceRect {
+    NSString *docs = [AnnotationStore documentsDirectory];
+    if (![[PDFVisibleLibraryTargetAttributes(item.fullPath, docs, NULL) fileType] isEqualToString:NSFileTypeRegular]) {
+        [self showMessage:@"This PDF could not be read. Pull down to refresh the library and try again."
+                    title:@"Could Not Share"];
+        return;
+    }
+    UIActivityViewController *share = [[UIActivityViewController alloc]
+        initWithActivityItems:@[ [NSURL fileURLWithPath:item.fullPath] ] applicationActivities:nil];
+    UIPopoverPresentationController *pop = share.popoverPresentationController;
+    pop.sourceView = _tableView;
+    pop.sourceRect = sourceRect;
+    [self presentViewController:share animated:YES completion:nil];
+}
+
+#pragma mark - Multi-Select Favorites
+
+- (NSString *)browseTitle {
+    if (_showingFavorites) return @"Favorites";
+    return [self isRootLibrary] ? @"PDF Notes" : [_directoryPath lastPathComponent];
+}
+
+- (void)beginSelecting {
+    [self setSelecting:YES];
+}
+
+- (void)endSelecting {
+    [self setSelecting:NO];
+}
+
+- (void)setSelecting:(BOOL)selecting {
+    if (_selecting == selecting) return;
+    [_searchBar resignFirstResponder];
+    [_selectedPaths removeAllObjects];
+    // Close any open swipe actions before the table changes editing style.
+    [_tableView setEditing:NO animated:NO];
+    _selecting = selecting;
+    // Left on only while selecting: it would otherwise disable the row swipe actions.
+    _tableView.allowsMultipleSelectionDuringEditing = selecting;
+    [_tableView setEditing:selecting animated:YES];
+    if (selecting) {
+        UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
+                                                                              target:self
+                                                                              action:@selector(endSelecting)];
+        self.navigationItem.leftBarButtonItems = @[ done, _selectAllButton ];
+        self.navigationItem.rightBarButtonItems = @[ _favoriteSelectedButton, _unfavoriteSelectedButton ];
+    } else {
+        self.navigationItem.leftBarButtonItems = _browseLeftItems;
+        self.navigationItem.rightBarButtonItems = _browseRightItems;
+    }
+    [self updateSelectionChrome];
+}
+
+- (NSUInteger)selectablePDFCount {
+    NSUInteger count = 0;
+    for (PDFLibraryItem *item in _filteredItems) {
+        if (!item.isDirectory) count++;
+    }
+    return count;
+}
+
+- (void)updateSelectionChrome {
+    NSUInteger selectable = [self selectablePDFCount];
+    _selectButton.enabled = selectable > 0;
+    if (!_selecting) {
+        self.title = [self browseTitle];
+        return;
+    }
+    NSUInteger selected = _selectedPaths.count, starred = 0;
+    for (NSString *path in _selectedPaths) {
+        if ([_favoritePaths containsObject:path]) starred++;
+    }
+    self.title = selected ? [NSString stringWithFormat:@"%lu Selected", (unsigned long)selected] : @"Select PDFs";
+    _favoriteSelectedButton.enabled = selected > starred;
+    _unfavoriteSelectedButton.enabled = starred > 0;
+    _selectAllButton.enabled = selectable > 0;
+    _selectAllButton.title = selectable > 0 && selected == selectable ? @"Deselect All" : @"Select All";
+}
+
+// A reload drops the table's selection; rows that are no longer listed leave the selection.
+- (void)restoreSelection {
+    if (_selecting) {
+        NSMutableSet *listed = [NSMutableSet set];
+        for (NSUInteger row = 0; row < _filteredItems.count; row++) {
+            PDFLibraryItem *item = _filteredItems[row];
+            if (item.isDirectory || ![_selectedPaths containsObject:item.fullPath]) continue;
+            [listed addObject:item.fullPath];
+            [_tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:(NSInteger)row inSection:0]
+                                    animated:NO
+                              scrollPosition:UITableViewScrollPositionNone];
+        }
+        [_selectedPaths setSet:listed];
+    }
+    [self updateSelectionChrome];
+}
+
+- (void)selectAllTapped {
+    BOOL all = _selectedPaths.count < [self selectablePDFCount];
+    [_selectedPaths removeAllObjects];
+    for (NSUInteger row = 0; row < _filteredItems.count; row++) {
+        PDFLibraryItem *item = _filteredItems[row];
+        if (item.isDirectory) continue;
+        NSIndexPath *ip = [NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
+        if (all) {
+            [_selectedPaths addObject:item.fullPath];
+            [_tableView selectRowAtIndexPath:ip animated:NO scrollPosition:UITableViewScrollPositionNone];
+        } else {
+            [_tableView deselectRowAtIndexPath:ip animated:NO];
+        }
+    }
+    [self updateSelectionChrome];
+}
+
+- (void)favoriteSelectedTapped {
+    [self setSelectedFavorite:YES];
+}
+
+- (void)unfavoriteSelectedTapped {
+    [self setSelectedFavorite:NO];
+}
+
+// Only stars change; the PDFs and their annotations are not touched.
+- (void)setSelectedFavorite:(BOOL)favorite {
+    NSString *docs = [AnnotationStore documentsDirectory];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    PDFSetLibraryFavorites(_selectedPaths.allObjects, favorite, docs, defaults);
+    _favoritePaths = PDFLibraryFavoritePaths(docs, defaults);
+    [self setSelecting:NO];
+    [self applyFilter];
+    if (_scan) [self reloadFiles];
 }
 
 - (void)continueReadingTapped {
@@ -883,11 +1123,13 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     PDFRelocateLibraryFavorites(from, to, isDirectory, documents, defaults);
     PDFRelocateLibraryContinueReadingPath(from, to, isDirectory, documents, defaults);
+    PDFRelocateLibraryRecents(from, to, isDirectory, documents, defaults);
     [self updateContinueReadingButton];
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
-    return YES;
+    // Only PDFs can be starred, so folders get no selection circle.
+    return !_selecting || !_filteredItems[(NSUInteger)indexPath.row].isDirectory;
 }
 
 - (void)toggleFavoriteItem:(PDFLibraryItem *)item {
@@ -940,7 +1182,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 }
 
 - (void)handleRowLongPress:(UILongPressGestureRecognizer *)gr {
-    if (gr.state != UIGestureRecognizerStateBegan) return;
+    if (gr.state != UIGestureRecognizerStateBegan || _selecting) return;
     CGPoint pt = [gr locationInView:_tableView];
     NSIndexPath *ip = [_tableView indexPathForRowAtPoint:pt];
     if (!ip) return;
@@ -965,6 +1207,9 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         }]];
         [ac addAction:[UIAlertAction actionWithTitle:@"Duplicate PDF" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
             [weakSelf duplicatePDFItem:item];
+        }]];
+        [ac addAction:[UIAlertAction actionWithTitle:@"Share Original PDF…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            [weakSelf shareOriginalItem:item sourceRect:rowRect];
         }]];
     }
     [ac addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) {

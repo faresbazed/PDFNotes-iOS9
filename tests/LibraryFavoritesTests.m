@@ -90,6 +90,91 @@ int main(void) { @autoreleasepool {
     [fm createFileAtPath:moved contents:[NSData data] attributes:nil];
     Check(!PDFLibraryContinueReadingPath(docs, defaults), "deleting a PDF in the library clears Continue Reading for its replacement");
 
+    // Multi-select favorites
+    [defaults removeObjectForKey:@"library.favoritePDFPaths"];
+    NSString *plain = [renamedFolder stringByAppendingPathComponent:@"Unstarred.pdf"];
+    PDFSetLibraryFavorite(root, YES, docs, defaults);
+    NSArray *selection = @[root, plain, moved, renamedFolder, [docs stringByAppendingPathComponent:@"Notes.txt"], plain];
+    Check(PDFSetLibraryFavorites(selection, YES, docs, defaults) == 2 &&
+          [PDFLibraryFavoritePaths(docs, defaults) isEqualToSet:[NSSet setWithArray:@[root, plain, moved]]],
+          "favoriting a selection stars only the unstarred PDFs and skips folders, non-PDFs and repeats");
+    id before = [defaults objectForKey:@"library.favoritePDFPaths"];
+    Check(PDFSetLibraryFavorites(selection, YES, docs, defaults) == 0 &&
+          [before isEqual:[defaults objectForKey:@"library.favoritePDFPaths"]],
+          "favoriting an already starred selection changes nothing");
+    Check(PDFSetLibraryFavorites(@[plain, moved], NO, docs, defaults) == 2 &&
+          [PDFLibraryFavoritePaths(docs, defaults) isEqualToSet:[NSSet setWithObject:root]],
+          "unfavoriting a selection leaves stars outside the selection");
+    Check([fm fileExistsAtPath:plain] && [fm fileExistsAtPath:moved] && [fm fileExistsAtPath:root],
+          "changing stars for a selection leaves the files in place");
+    Check(PDFSetLibraryFavorites(@[], NO, docs, defaults) == 0 && PDFSetLibraryFavorites(nil, YES, docs, defaults) == 0,
+          "an empty selection changes nothing");
+
+    // Recent files
+    [defaults removeObjectForKey:@"library.recentPDFPaths"];
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && !PDFLibraryHasStoredRecents(docs, defaults),
+          "no recent files before any document is opened");
+    PDFNoteLibraryRecent(root, docs, defaults);
+    PDFNoteLibraryRecent(plain, docs, defaults);
+    PDFNoteLibraryRecent(moved, docs, defaults);
+    PDFNoteLibraryRecent(root, docs, defaults);
+    NSArray *recent = @[root, moved, plain];
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:recent] &&
+          [[defaults stringArrayForKey:@"library.recentPDFPaths"] isEqualToArray:@[@"Root.pdf", @"Moved.pdf", @"Classes/Unstarred.pdf"]],
+          "recent files are newest first, listed once, and stored relative to Documents");
+    for (NSString *path in @[gone, replaced, hidden, link, renamedFolder, @"/elsewhere/A.pdf"]) PDFNoteLibraryRecent(path, docs, defaults);
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:recent],
+          "recent files reject missing files, folders, hidden files, links to hidden files and outside paths");
+    Check([PDFLibraryRecentTitle(plain, docs) isEqualToString:@"Classes/Unstarred"] &&
+          [PDFLibraryRecentTitle(root, docs) isEqualToString:@"Root"],
+          "a recent file is titled by its folder and name without the extension");
+
+    NSString *backFolder = [docs stringByAppendingPathComponent:@"Courses"];
+    Check([fm moveItemAtPath:renamedFolder toPath:backFolder error:NULL], "rename recent fixture folder");
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:(@[root, moved])] &&
+          [defaults stringArrayForKey:@"library.recentPDFPaths"].count == 3,
+          "a recent file that is unavailable is not listed but stays stored");
+    PDFRelocateLibraryRecents(renamedFolder, backFolder, YES, docs, defaults);
+    plain = [backFolder stringByAppendingPathComponent:@"Unstarred.pdf"];
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:(@[root, moved, plain])],
+          "recent files follow a containing folder rename and keep their order");
+    NSString *renamed = [docs stringByAppendingPathComponent:@"Renamed.pdf"];
+    Check([fm moveItemAtPath:moved toPath:renamed error:NULL], "rename recent fixture PDF");
+    PDFRelocateLibraryRecents(moved, renamed, NO, docs, defaults);
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:(@[root, renamed, plain])], "recent files follow a PDF rename");
+    PDFRelocateLibraryRecents(renamed, [docs stringByAppendingPathComponent:@".Private.pdf"], NO, docs, defaults);
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:(@[root, plain])], "renaming to a hidden filename drops the recent entry");
+    PDFRelocateLibraryRecents(root, nil, NO, docs, defaults);
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:@[plain]] &&
+          [[defaults stringArrayForKey:@"library.recentPDFPaths"] isEqualToArray:@[@"Courses/Unstarred.pdf"]],
+          "deleting a PDF in the library removes it from recent files for its replacement");
+    PDFRelocateLibraryRecents(backFolder, nil, YES, docs, defaults);
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && !PDFLibraryHasStoredRecents(docs, defaults),
+          "deleting a folder removes the recent files inside it");
+    [defaults setObject:@[@"Not Here.pdf"] forKey:@"library.recentPDFPaths"];
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && PDFLibraryHasStoredRecents(docs, defaults),
+          "a list holding only unavailable PDFs still counts as stored, so it can be cleared");
+
+    NSMutableArray *many = [NSMutableArray array];
+    for (NSUInteger i = 0; i < PDFLibraryMaxRecents + 3; i++) {
+        NSString *path = [docs stringByAppendingPathComponent:[NSString stringWithFormat:@"Doc %lu.pdf", (unsigned long)i]];
+        [fm createFileAtPath:path contents:[NSData data] attributes:nil];
+        PDFNoteLibraryRecent(path, docs, defaults);
+        [many insertObject:path atIndex:0];
+    }
+    NSArray *kept = [many subarrayWithRange:NSMakeRange(0, PDFLibraryMaxRecents)];
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:kept] &&
+          [defaults stringArrayForKey:@"library.recentPDFPaths"].count == PDFLibraryMaxRecents,
+          "recent files keep only the newest ten");
+    [defaults setObject:@[@"../Outside.pdf", @"Doc 1.pdf", @"Inbox/A.pdf", @"Doc 1.pdf", @"Doc 2.txt"] forKey:@"library.recentPDFPaths"];
+    Check([PDFLibraryRecentPaths(docs, defaults) isEqualToArray:@[[docs stringByAppendingPathComponent:@"Doc 1.pdf"]]],
+          "stored recent entries that are invalid or repeated are ignored");
+    PDFClearLibraryRecents(defaults);
+    Check(PDFLibraryRecentPaths(docs, defaults).count == 0 && !PDFLibraryHasStoredRecents(docs, defaults) &&
+          ![defaults objectForKey:@"library.recentPDFPaths"],
+          "clearing recent files removes the stored list");
+    Check([fm fileExistsAtPath:[docs stringByAppendingPathComponent:@"Doc 1.pdf"]], "clearing recent files leaves the PDFs in place");
+
     [fm removeItemAtPath:docs error:NULL];
     [defaults removeObjectForKey:@"library.favoritePDFPaths"];
     return failures ? 1 : 0;
