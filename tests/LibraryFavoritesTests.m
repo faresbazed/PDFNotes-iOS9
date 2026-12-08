@@ -58,7 +58,7 @@ int main(void) { @autoreleasepool {
     }
     for (NSString *path in @[root, nested, gone, replaced]) PDFSetLibraryFavorite(path, YES, docs, defaults);
     paths = PDFLibraryFavoritePaths(docs, defaults);
-    NSSet *available = [NSSet setWithArray:[PDFScanLibrary(docs, docs, NO, paths, nil) valueForKey:@"fullPath"]];
+    NSSet *available = [NSSet setWithArray:[PDFScanLibrary(docs, docs, NO, paths, nil, NULL) valueForKey:@"fullPath"]];
     Check([available isEqualToSet:[NSSet setWithArray:@[root, nested]]], "Favorites view includes nested and root favorites, not ordinary PDFs, missing files or directories");
 
     [defaults removeObjectForKey:@"library.continueReadingPath"];

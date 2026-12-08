@@ -83,6 +83,46 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 @end
 
+@interface PDFLibraryStatusView : UIView
+@property (nonatomic, strong) UILabel *messageLabel;
+@property (nonatomic, strong) UIButton *actionButton;
+@end
+
+@implementation PDFLibraryStatusView
+
+- (instancetype)init {
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        self.backgroundColor = [UIColor colorWithWhite:0.95f alpha:1.0f];
+        _messageLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _messageLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        _messageLabel.textColor = [UIColor colorWithWhite:0.30f alpha:1.0f];
+        _messageLabel.textAlignment = NSTextAlignmentCenter;
+        _messageLabel.numberOfLines = 0;
+        [self addSubview:_messageLabel];
+        _actionButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        _actionButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        [self addSubview:_actionButton];
+    }
+    return self;
+}
+
+- (CGSize)sizeThatFits:(CGSize)size {
+    CGFloat width = MAX(1.0f, size.width - 32.0f);
+    CGFloat height = ceil([_messageLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
+    return CGSizeMake(size.width, 24.0f + height + (_actionButton.hidden ? 0.0f : 44.0f));
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat width = MAX(1.0f, self.bounds.size.width - 32.0f);
+    CGFloat height = ceil([_messageLabel sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
+    _messageLabel.frame = CGRectMake(16.0f, 12.0f, width, height);
+    _actionButton.frame = CGRectMake(16.0f, CGRectGetMaxY(_messageLabel.frame), width, 44.0f);
+}
+
+@end
+
 @interface LibraryViewController () <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
 @end
 
@@ -90,10 +130,13 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     UITableView *_tableView;
     UISearchBar *_searchBar;
     UIRefreshControl *_refreshControl;
-    UILabel *_emptyLabel;
+    PDFLibraryStatusView *_statusView;
+    PDFLibraryState _libraryState;
+    UIBarButtonItem *_addButton;
     UIBarButtonItem *_continueReadingButton;
 
-    NSMutableArray<PDFLibraryItem *> *_allItems;
+    NSArray<PDFLibraryItem *> *_allItems;
+    NSArray<PDFLibraryItem *> *_lastCompleteItems;
     NSMutableArray<PDFLibraryItem *> *_filteredItems;
     LibrarySortOrder _sortOrder;
     NSString *_searchQuery;
@@ -104,6 +147,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     NSMutableDictionary<NSString *, NSNumber *> *_pageCountCache;
     NSOperationQueue *_scanQueue;
     NSBlockOperation *_scan;
+    PDFLibraryScope _scanScope;
+    PDFLibraryScanStatus _scanStatus;
     BOOL _visible;
     BOOL _duplicatingPDF;
 }
@@ -116,7 +161,6 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     self = [super init];
     if (self) {
         _directoryPath = [(directoryPath ?: [AnnotationStore documentsDirectory]) copy];
-        _allItems = [NSMutableArray array];
         _filteredItems = [NSMutableArray array];
         _coverCache = [[NSCache alloc] init];
         _coverCache.countLimit = 64;
@@ -157,15 +201,15 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         self.navigationItem.leftBarButtonItems = @[ favoritesButton, _continueReadingButton ];
     }
 
-    UIBarButtonItem *addBtn = [[UIBarButtonItem alloc] initWithImage:PDFIconPlus()
-                                                               style:UIBarButtonItemStylePlain
-                                                              target:self
-                                                              action:@selector(addButtonTapped:)];
+    _addButton = [[UIBarButtonItem alloc] initWithImage:PDFIconPlus()
+                                                style:UIBarButtonItemStylePlain
+                                               target:self
+                                               action:@selector(addButtonTapped:)];
     UIBarButtonItem *sortBtn = [[UIBarButtonItem alloc] initWithImage:PDFIconSort()
                                                                 style:UIBarButtonItemStylePlain
                                                                target:self
                                                                action:@selector(sortButtonTapped:)];
-    self.navigationItem.rightBarButtonItems = @[ addBtn, sortBtn ];
+    self.navigationItem.rightBarButtonItems = @[ _addButton, sortBtn ];
 
     _tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
     _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -189,14 +233,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleRowLongPress:)];
     [_tableView addGestureRecognizer:lp];
 
-    _emptyLabel = [[UILabel alloc] initWithFrame:CGRectInset(self.view.bounds, 36.0f, 80.0f)];
-    _emptyLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _emptyLabel.numberOfLines = 0;
-    _emptyLabel.textAlignment = NSTextAlignmentCenter;
-    _emptyLabel.font = [UIFont systemFontOfSize:15.0f];
-    _emptyLabel.textColor = [UIColor colorWithWhite:0.46f alpha:1.0f];
-    _emptyLabel.userInteractionEnabled = NO;
-    [self.view addSubview:_emptyLabel];
+    _statusView = [[PDFLibraryStatusView alloc] init];
+    [_statusView.actionButton addTarget:self action:@selector(libraryStatusActionTapped) forControlEvents:UIControlEventTouchUpInside];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(appDidBecomeActive)
@@ -271,13 +309,15 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _scan = scan;
     NSString *directory = _directoryPath;
     NSString *docs = [AnnotationStore documentsDirectory];
-    BOOL recursive = _searchQuery.length > 0 && [directory isEqualToString:docs];
-    BOOL favoritesOnly = _showingFavorites;
-    LibrarySortOrder order = _sortOrder;
-    if (!_allItems.count) {
-        _emptyLabel.text = @"Loading library…";
-        _emptyLabel.hidden = NO;
+    PDFLibraryScope scope = PDFLibraryScopeForSearch([self isRootLibrary], _showingFavorites, _searchQuery.length > 0);
+    if (scope != _scanScope) {
+        _scanScope = scope;
+        _scanStatus = PDFLibraryScanComplete;
+        _allItems = nil;
+        _lastCompleteItems = nil;
     }
+    LibrarySortOrder order = _sortOrder;
+    [self applyFilter];
     __weak NSBlockOperation *weakScan = scan;
     __weak typeof(self) weakSelf = self;
     [scan addExecutionBlock:^{
@@ -285,14 +325,18 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             NSBlockOperation *job = weakScan;
             if (!job || job.cancelled) return;
             NSSet *favorites = PDFLibraryFavoritePaths(docs, [NSUserDefaults standardUserDefaults]);
-            NSMutableArray *items = PDFScanLibrary(directory, docs, recursive, favoritesOnly ? favorites : nil, job);
-            if (job.cancelled) return;
+            PDFLibraryScanStatus status;
+            NSMutableArray *items = PDFScanLibrary(directory, docs, scope == PDFLibraryScopeRecursive,
+                                                   scope == PDFLibraryScopeFavorites ? favorites : nil, job, &status);
+            if (status == PDFLibraryScanCancelled || job.cancelled) return;
             [LibraryViewController sortItems:items order:order];
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(self) owner = weakSelf;
                 if (!owner || owner->_scan != job) return;
                 owner->_scan = nil;
-                owner->_allItems = items;
+                owner->_scanStatus = status;
+                if (status == PDFLibraryScanComplete) owner->_lastCompleteItems = items;
+                owner->_allItems = (status == PDFLibraryScanFailed) ? owner->_lastCompleteItems : items;
                 owner->_favoritePaths = favorites;
                 [owner applyFilter];
                 [owner->_refreshControl endRefreshing];
@@ -303,7 +347,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 }
 
 - (void)applyFilter {
-    NSString *q = [_searchQuery stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *q = _searchQuery;
     [_filteredItems removeAllObjects];
 
     for (PDFLibraryItem *item in _allItems) {
@@ -316,22 +360,68 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [_filteredItems addObject:item];
     }
 
+    _libraryState = PDFLibraryStateForResults(_scan != nil, _scanStatus, _scanScope, q.length > 0, _filteredItems.count);
+    [self updateLibraryStatus];
     [_tableView reloadData];
+}
 
-    if (_filteredItems.count == 0) {
-        _emptyLabel.hidden = NO;
-        if (_scan) {
-            _emptyLabel.text = @"Loading library…";
-        } else if (_showingFavorites) {
-            _emptyLabel.text = q.length ? [NSString stringWithFormat:@"No favorites matching \"%@\".", q]
-                                        : @"No favorites yet.\n\nIn the library, swipe left on a PDF or notebook and tap Favorite.";
-        } else if (q.length > 0) {
-            _emptyLabel.text = [NSString stringWithFormat:@"No PDFs or folders matching \"%@\".", q];
-        } else {
-            _emptyLabel.text = @"No PDFs in this folder yet.\n\nTap + at the top right to create a Blank, Ruled, Grid, or Cornell Notebook — or import PDFs via iTunes File Sharing, Safari \"Copy to PDF Notes\", or Filza.";
-        }
-    } else {
-        _emptyLabel.hidden = YES;
+- (void)updateLibraryStatus {
+    NSString *message = nil;
+    NSString *action = nil;
+    switch (_libraryState) {
+        case PDFLibraryStateContent:
+            break;
+        case PDFLibraryStateLoading:
+            message = @"Loading library…";
+            break;
+        case PDFLibraryStateRefreshing:
+            message = @"Refreshing library…";
+            break;
+        case PDFLibraryStatePartial:
+            message = _filteredItems.count ? @"Some items could not be listed. Showing available results."
+                                           : @"Some items could not be listed. No results in the items available.";
+            action = @"Retry";
+            break;
+        case PDFLibraryStateUnavailable:
+            message = _filteredItems.count ? @"Could not refresh. Showing results from the last successful scan."
+                                           : @"Could not read this location. Check that it is still available and try again.";
+            action = @"Retry";
+            break;
+        case PDFLibraryStateNoMatches:
+            message = _showingFavorites ? @"No favorites match your search." : @"No PDFs or folders match your search.";
+            action = @"Clear Search";
+            break;
+        case PDFLibraryStateNoFavorites:
+            message = @"No favorites yet. In the library, swipe left on a PDF or notebook and tap Favorite.";
+            break;
+        case PDFLibraryStateEmpty:
+            message = [self isRootLibrary] ? @"Your library is empty. Create a notebook or learn how to import a PDF."
+                                           : @"This folder is empty. Create a notebook or learn how to import a PDF.";
+            action = @"Create or Import…";
+            break;
+    }
+    _statusView.messageLabel.text = message;
+    [_statusView.actionButton setTitle:action forState:UIControlStateNormal];
+    _statusView.actionButton.hidden = action == nil;
+    [_statusView setNeedsLayout];
+}
+
+- (void)libraryStatusActionTapped {
+    switch (_libraryState) {
+        case PDFLibraryStatePartial:
+        case PDFLibraryStateUnavailable:
+            [self reloadFiles];
+            break;
+        case PDFLibraryStateNoMatches:
+            _searchBar.text = @"";
+            [_searchBar resignFirstResponder];
+            [self searchBar:_searchBar textDidChange:@""];
+            break;
+        case PDFLibraryStateEmpty:
+            [self addButtonTapped:_addButton];
+            break;
+        default:
+            break;
     }
 }
 
@@ -342,16 +432,13 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     sender.title = _showingFavorites ? @"All Items" : @"Favorites";
     self.title = _showingFavorites ? @"Favorites" : @"PDF Notes";
     _searchBar.placeholder = _showingFavorites ? @"Search favorites…" : @"Search all PDFs & folders…";
-    [_allItems removeAllObjects];
-    [_filteredItems removeAllObjects];
-    [_tableView reloadData];
     [self reloadFiles];
 }
 
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
-    BOOL scopeChanged = (_searchQuery.length == 0) != (searchText.length == 0);
-    _searchQuery = [searchText copy];
-    if (!_showingFavorites && scopeChanged && [self isRootLibrary]) [self reloadFiles];
+    _searchQuery = [searchText stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    PDFLibraryScope scope = PDFLibraryScopeForSearch([self isRootLibrary], _showingFavorites, _searchQuery.length > 0);
+    if (scope != _scanScope) [self reloadFiles];
     else [self applyFilter];
 }
 
@@ -599,6 +686,15 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     return (NSInteger)_filteredItems.count;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    if (_libraryState == PDFLibraryStateContent) return CGFLOAT_MIN;
+    return [_statusView sizeThatFits:CGSizeMake(tableView.bounds.size.width, CGFLOAT_MAX)].height;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    return _libraryState == PDFLibraryStateContent ? nil : _statusView;
 }
 
 - (void)updateDetailLabels:(PDFLibraryCell *)cell item:(PDFLibraryItem *)item {
