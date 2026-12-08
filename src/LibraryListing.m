@@ -26,6 +26,13 @@ PDFLibraryState PDFLibraryStateForResults(BOOL scanning, PDFLibraryScanStatus st
     return scope == PDFLibraryScopeFavorites ? PDFLibraryStateNoFavorites : PDFLibraryStateEmpty;
 }
 
+NSMutableArray<PDFLibraryItem *> *PDFLibraryItemsForSorting(NSMutableArray<PDFLibraryItem *> *items,
+                                                            NSArray<PDFLibraryItem *> *lastCompleteItems,
+                                                            PDFLibraryScanStatus status) {
+    if (status == PDFLibraryScanFailed && lastCompleteItems) return [NSMutableArray arrayWithArray:lastCompleteItems];
+    return items;
+}
+
 static PDFLibraryItem *Item(NSString *path, NSString *relative, NSDictionary *attrs, BOOL directory) {
     PDFLibraryItem *item = [[PDFLibraryItem alloc] init];
     item.name = directory ? path.lastPathComponent : path.lastPathComponent.stringByDeletingPathExtension;

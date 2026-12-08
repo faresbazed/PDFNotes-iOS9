@@ -45,6 +45,9 @@ typedef NS_ENUM(NSInteger, PDFLibraryState) {
 PDFLibraryScope PDFLibraryScopeForSearch(BOOL isRoot, BOOL favorites, BOOL hasQuery);
 PDFLibraryState PDFLibraryStateForResults(BOOL scanning, PDFLibraryScanStatus status, PDFLibraryScope scope,
                                            BOOL hasQuery, NSUInteger visibleCount);
+NSMutableArray<PDFLibraryItem *> *PDFLibraryItemsForSorting(NSMutableArray<PDFLibraryItem *> *items,
+                                                            NSArray<PDFLibraryItem *> *lastCompleteItems,
+                                                            PDFLibraryScanStatus status);
 
 // A nil favorites set lists the directory; an empty set lists no favorites.
 NSMutableArray<PDFLibraryItem *> *PDFScanLibrary(NSString *directory, NSString *documents, BOOL recursive,

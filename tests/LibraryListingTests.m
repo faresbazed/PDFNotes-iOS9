@@ -112,6 +112,23 @@ static void CheckScanFailures(NSString *docs, NSString *folder, NSString *availa
     Check([fm removeItemAtPath:restricted error:NULL], "remove restricted folder fixture");
 }
 
+static void CheckRetainedSort(void) {
+    PDFLibraryItem *small = [[PDFLibraryItem alloc] init];
+    PDFLibraryItem *large = [[PDFLibraryItem alloc] init];
+    small.fileSize = 1;
+    large.fileSize = 2;
+    NSArray *previous = @[small, large];
+    NSMutableArray *fresh = [NSMutableArray array];
+    NSMutableArray *retained = PDFLibraryItemsForSorting(fresh, previous, PDFLibraryScanFailed);
+    [retained sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"fileSize" ascending:NO]]];
+    Check([retained isEqual:@[large, small]] && previous.firstObject == small,
+          "a failed scan supplies retained rows for re-sorting without mutating the successful snapshot");
+    Check(PDFLibraryItemsForSorting(fresh, nil, PDFLibraryScanFailed) == fresh &&
+          PDFLibraryItemsForSorting(fresh, previous, PDFLibraryScanPartial) == fresh &&
+          PDFLibraryItemsForSorting(fresh, previous, PDFLibraryScanComplete) == fresh,
+          "first failures, partial scans and complete scans use the current scan rows");
+}
+
 int main(int argc, const char *argv[]) { @autoreleasepool {
     if (argc != 3) return 2;
     NSString *docs = [[NSString stringWithUTF8String:argv[1]] stringByResolvingSymlinksInPath];
@@ -180,5 +197,6 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
     Check(!PDFLibraryFavoritePaths(docs, defaults).count, "unfavorite through link removes the original star");
     CheckStates();
     CheckScanFailures(docs, folder, pdf);
+    CheckRetainedSort();
     return failures != 0;
 }}

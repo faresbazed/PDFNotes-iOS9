@@ -317,6 +317,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         _lastCompleteItems = nil;
     }
     LibrarySortOrder order = _sortOrder;
+    NSArray<PDFLibraryItem *> *lastCompleteItems = _lastCompleteItems;
     [self applyFilter];
     __weak NSBlockOperation *weakScan = scan;
     __weak typeof(self) weakSelf = self;
@@ -329,6 +330,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             NSMutableArray *items = PDFScanLibrary(directory, docs, scope == PDFLibraryScopeRecursive,
                                                    scope == PDFLibraryScopeFavorites ? favorites : nil, job, &status);
             if (status == PDFLibraryScanCancelled || job.cancelled) return;
+            items = PDFLibraryItemsForSorting(items, lastCompleteItems, status);
             [LibraryViewController sortItems:items order:order];
             dispatch_async(dispatch_get_main_queue(), ^{
                 __strong typeof(self) owner = weakSelf;
@@ -336,7 +338,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                 owner->_scan = nil;
                 owner->_scanStatus = status;
                 if (status == PDFLibraryScanComplete) owner->_lastCompleteItems = items;
-                owner->_allItems = (status == PDFLibraryScanFailed) ? owner->_lastCompleteItems : items;
+                owner->_allItems = items;
                 owner->_favoritePaths = favorites;
                 [owner applyFilter];
                 [owner->_refreshControl endRefreshing];
