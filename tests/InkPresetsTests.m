@@ -61,6 +61,11 @@ int main(void) { @autoreleasepool {
           PDFInkPresets(defaults).count == 2, "empty and overlong names are refused and nothing is stored");
     Check([PDFInkPresetCleanName(@"123456789012345678901234") length] == 24 && !PDFInkPresetCleanName(@"1234567890123456789012345"),
           "a name may be up to 24 characters");
+    NSMutableString *emoji = [NSMutableString string];
+    for (NSUInteger i = 0; i < PDFInkPresetMaxNameLength; i++) [emoji appendString:@"\U0001F58A"];
+    Check(emoji.length == 48 && [PDFInkPresetCleanName(emoji) isEqualToString:emoji] &&
+          !PDFInkPresetCleanName([emoji stringByAppendingString:@"\U0001F58A"]),
+          "the name limit counts an emoji as one character");
 
     Check(PDFSaveInkPreset(Preset(@"Extreme", NO, -1, 2, 0.5f, 9), NO, defaults) == PDFInkPresetSaved, "out-of-range values save");
     PDFInkPreset *extreme = ((PDFInkPreset *)[PDFInkPresets(defaults) lastObject]);

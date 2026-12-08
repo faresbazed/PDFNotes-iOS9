@@ -22,7 +22,12 @@ NSString *PDFInkPresetCleanName(NSString *name) {
         if (word.length) [words addObject:word];
     }
     NSString *clean = [words componentsJoinedByString:@" "];
-    return clean.length && clean.length <= PDFInkPresetMaxNameLength ? clean : nil;
+    // Count what the user sees: an emoji or accented letter is one character, not its UTF-16 units.
+    NSUInteger characters = 0;
+    for (NSUInteger i = 0; i < clean.length; i += [clean rangeOfComposedCharacterSequenceAtIndex:i].length) {
+        if (++characters > PDFInkPresetMaxNameLength) return nil;
+    }
+    return characters ? clean : nil;
 }
 
 static BOOL SameName(NSString *a, NSString *b) {
