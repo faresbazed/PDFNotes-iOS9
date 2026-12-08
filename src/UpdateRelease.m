@@ -11,6 +11,45 @@ NSArray<NSString *> *PDFUpdateTrustRootNames(NSString *host) {
     return @[];
 }
 
+const NSUInteger PDFUpdateMaxAttempts = 3;
+
+PDFUpdateFailure PDFClassifyUpdateFailure(NSError *error, NSInteger httpStatus) {
+    if (error) {
+        if (![error.domain isEqualToString:NSURLErrorDomain]) return PDFUpdateFailurePermanent;
+        switch (error.code) {
+            case NSURLErrorTimedOut:
+            case NSURLErrorCannotFindHost:
+            case NSURLErrorCannotConnectToHost:
+            case NSURLErrorNetworkConnectionLost:
+            case NSURLErrorDNSLookupFailed:
+            case NSURLErrorNotConnectedToInternet:
+                return PDFUpdateFailureTransient;
+            // A rejected trust challenge cancels the request.
+            case NSURLErrorCancelled:
+            case NSURLErrorSecureConnectionFailed:
+            case NSURLErrorServerCertificateHasBadDate:
+            case NSURLErrorServerCertificateUntrusted:
+            case NSURLErrorServerCertificateHasUnknownRoot:
+            case NSURLErrorServerCertificateNotYetValid:
+            case NSURLErrorClientCertificateRejected:
+            case -1206: // NSURLErrorClientCertificateRequired, which GNUstep does not declare
+                return PDFUpdateFailureSecurity;
+            default:
+                return PDFUpdateFailurePermanent;
+        }
+    }
+    switch (httpStatus) {
+        case 200: return PDFUpdateFailureNone;
+        case 408: case 500: case 502: case 503: case 504: return PDFUpdateFailureTransient;
+        default: return PDFUpdateFailurePermanent;
+    }
+}
+
+NSTimeInterval PDFUpdateRetryDelay(NSUInteger failedAttempts) {
+    if (failedAttempts < 1 || failedAttempts >= PDFUpdateMaxAttempts) return 0;
+    return 2.0 * (NSTimeInterval)(1u << (failedAttempts - 1));
+}
+
 static NSArray *VersionParts(id version) {
     if (![version isKindOfClass:[NSString class]] || [version length] > 64) return nil;
     if ([version hasPrefix:@"v"] || [version hasPrefix:@"V"]) version = [version substringFromIndex:1];

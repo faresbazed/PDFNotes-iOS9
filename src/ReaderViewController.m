@@ -141,6 +141,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
     UIButton *_edgeTab;
     PDFHitButton *_pagePillBtn;
+    PDFHitButton *_saveWarningBtn;
     NSArray<UIView *> *_dockItems;
     UIButton *_searchCloseBtn;
     BOOL _dockHidden;
@@ -200,6 +201,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     _isClosing = YES;
     [_openToken cancel];
     [_hideTimer invalidate];
@@ -304,6 +306,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(saveStateChanged:)
+                                                 name:PDFAnnotationSaveStateDidChangeNotification object:nil];
     self.automaticallyAdjustsScrollViewInsets = NO;
     [self updateCanvasBackground];
 
@@ -402,6 +406,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     [self updateIdleTimer];
     _isClosing = NO;
     if (!_store && !_openToken) [self startOpeningDocument];
+    // Leaving the screen stops the store's own retries; start them again.
+    if (_store.saveFailing) [_store markDirty];
     [self.navigationController setNavigationBarHidden:YES animated:animated];
     [self setNeedsStatusBarAppearanceUpdate];
 }
@@ -757,6 +763,20 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _pagePillBtn.accessibilityHint = @"Opens pages, outline and saved pages.";
     [_pagePillBtn addTarget:self action:@selector(gridTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_pagePillBtn];
+
+    // Stays on screen for as long as the annotation file cannot be written.
+    _saveWarningBtn = [PDFHitButton buttonWithType:UIButtonTypeCustom];
+    _saveWarningBtn.hitOutsets = UIEdgeInsetsMake(6.0f, 0.0f, 6.0f, 0.0f);
+    _saveWarningBtn.backgroundColor = PDFColor(PDFColorDanger);
+    [_saveWarningBtn setTitle:@"Changes not saved · Tap to retry" forState:UIControlStateNormal];
+    [_saveWarningBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    _saveWarningBtn.titleLabel.font = PDFFont(PDFTypeControl);
+    _saveWarningBtn.layer.cornerRadius = 16.0f;
+    _saveWarningBtn.accessibilityLabel = @"Changes not saved";
+    _saveWarningBtn.accessibilityHint = @"Tries to save your ink and notes again.";
+    _saveWarningBtn.hidden = YES;
+    [_saveWarningBtn addTarget:self action:@selector(saveWarningTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_saveWarningBtn];
 }
 
 - (void)setupStylePanel {
@@ -1016,6 +1036,50 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
                                     boundsSz.height - h - 12.0f,
                                     w,
                                     h);
+    [_saveWarningBtn sizeToFit];
+    CGFloat warningW = MIN(boundsSz.width - 20.0f, _saveWarningBtn.bounds.size.width + 28.0f);
+    _saveWarningBtn.frame = CGRectMake(floorf((float)((boundsSz.width - warningW) * 0.5f)),
+                                       CGRectGetMinY(_pagePillBtn.frame) - h - 10.0f, warningW, h);
+}
+
+#pragma mark - Save Failure Feedback
+
+- (void)saveStateChanged:(NSNotification *)note {
+    if (note.object != _store) return;
+    BOOL failing = _store.saveFailing;
+    _saveWarningBtn.hidden = !failing;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,
+                                    failing ? @"Changes not saved. PDF Notes will keep trying." : @"Changes saved.");
+}
+
+- (NSString *)saveFailureMessage {
+    NSString *reason = _store.lastSaveError.localizedDescription;
+    NSString *advice = @"Your ink and notes are still in memory, and PDF Notes keeps trying to save them. "
+                        "Keep this document open and free some storage, or export an annotated copy.";
+    return reason.length ? [NSString stringWithFormat:@"%@\n\n%@", reason, advice] : advice;
+}
+
+// A flush cancels the store's own retries. While the reader stays open, a failed one starts them again.
+- (BOOL)flushStoreKeepingRetries {
+    if ([_store flushSynchronously]) return YES;
+    [_store markDirty];
+    return NO;
+}
+
+- (void)saveWarningTapped {
+    if ([self flushStoreKeepingRetries]) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Changes Not Saved"
+                                                                   message:[self saveFailureMessage]
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Try Again" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf saveWarningTapped];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Export a Copy…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf shareTapped];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Close" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -1308,7 +1372,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     UIView *hit = touch.view;
     while (hit && hit != self.view) {
         if (hit == _dockContainer || hit == _stylePanel || hit == _searchContainer || hit == _searchResultsPanel ||
-            hit == _pagePillBtn || hit == _edgeTab ||
+            hit == _pagePillBtn || hit == _saveWarningBtn || hit == _edgeTab ||
             [NSStringFromClass([hit class]) isEqualToString:@"PDFNoteBadgeView"]) {
             return NO;
         }
@@ -1796,9 +1860,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 #pragma mark - Navigation Grid, Reader Options & In-PDF Search
 
 - (void)backTapped {
-    if (_store && ![_store flushSynchronously]) {
+    if (_store && ![self flushStoreKeepingRetries]) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Annotations Not Saved"
-                                                                       message:@"Stay to retry or export an annotated copy. If you leave now, unsaved changes may be lost."
+                                                                       message:[[self saveFailureMessage] stringByAppendingString:@"\n\nIf you leave now, unsaved changes may be lost."]
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"Keep Editing" style:UIAlertActionStyleCancel handler:nil]];
         __weak typeof(self) weakSelf = self;
@@ -2274,7 +2338,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 - (void)shareTapped {
     if (!_pagesReady || _exportCancelToken) return;
     if (_panelOpen) [self setStylePanelOpen:NO animated:NO];
-    [_store flushSynchronously];
+    [self flushStoreKeepingRetries];
 
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Export & Share PDF"
                                                                 message:@"Annotated exports keep crisp vector text and blend highlights cleanly."

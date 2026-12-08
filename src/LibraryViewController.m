@@ -164,6 +164,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     NSArray<UIBarButtonItem *> *_browseRightItems;
     BOOL _selecting;
     NSMutableSet<NSString *> *_selectedPaths;
+    NSMutableSet<NSString *> *_reportedInboxFailures;
 
     NSArray<PDFLibraryItem *> *_allItems;
     NSArray<PDFLibraryItem *> *_lastCompleteItems;
@@ -193,6 +194,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         _directoryPath = [(directoryPath ?: [AnnotationStore documentsDirectory]) copy];
         _filteredItems = [NSMutableArray array];
         _selectedPaths = [NSMutableSet set];
+        _reportedInboxFailures = [NSMutableSet set];
         _coverCache = [[NSCache alloc] init];
         _coverCache.countLimit = 64;
         _coverCache.totalCostLimit = 4 * 1024 * 1024;
@@ -361,7 +363,23 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 #pragma mark - Inbox Import & Directory Scanning
 
 - (void)sweepInboxIfNeeded {
-    if ([self isRootLibrary]) PDFImportInboxDocuments([AnnotationStore documentsDirectory]);
+    if (![self isRootLibrary]) return;
+    NSArray<NSString *> *failed = PDFImportInboxDocuments([AnnotationStore documentsDirectory]);
+    // Report each stuck file once, not on every refresh; a file that later imports can be reported again.
+    [_reportedInboxFailures intersectSet:[NSSet setWithArray:failed]];
+    NSMutableArray<NSString *> *unreported = [NSMutableArray array];
+    for (NSString *name in failed) {
+        if (![_reportedInboxFailures containsObject:name]) [unreported addObject:name];
+    }
+    if (!unreported.count) return;
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(self) sSelf = weakSelf;
+        if (!sSelf || !sSelf->_visible || !sSelf.view.window || sSelf.presentedViewController) return;
+        [sSelf->_reportedInboxFailures addObjectsFromArray:unreported];
+        [sSelf showMessage:PDFInboxImportFailureMessage(unreported)
+                     title:unreported.count == 1 ? @"Could Not Import PDF" : @"Could Not Import PDFs"];
+    });
 }
 
 + (void)sortItems:(NSMutableArray<PDFLibraryItem *> *)items order:(LibrarySortOrder)order {
@@ -682,7 +700,14 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             return;
         }
         NSString *target = [sSelf->_directoryPath stringByAppendingPathComponent:folderName];
-        [[NSFileManager defaultManager] createDirectoryAtPath:target withIntermediateDirectories:NO attributes:nil error:NULL];
+        NSError *error = nil;
+        if (![[NSFileManager defaultManager] createDirectoryAtPath:target withIntermediateDirectories:NO attributes:nil error:&error]) {
+            BOOL exists = [[NSFileManager defaultManager] fileExistsAtPath:target];
+            [sSelf showMessage:exists ? @"An item with that name is already here. Choose a different name."
+                                      : (error.localizedDescription ?: @"The folder could not be created.")
+                         title:@"Could Not Create Folder"];
+            return;
+        }
         [sSelf reloadFiles];
     }]];
     [self presentViewController:ac animated:YES completion:nil];
@@ -964,6 +989,17 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [self updateContinueReadingButton];
     [self showMessage:@"This PDF is no longer in the library. It may have been moved, renamed or deleted outside PDF Notes."
                 title:@"PDF Not Found"];
+}
+
+// A failed rename or move leaves the file and its ink where they were.
+- (void)showMoveFailureForItem:(PDFLibraryItem *)item title:(NSString *)title {
+    BOOL missing = ![[NSFileManager defaultManager] fileExistsAtPath:item.fullPath];
+    NSString *name = item.fullPath.lastPathComponent;
+    [self showMessage:missing ? [NSString stringWithFormat:@"“%@” is no longer in this folder. Pull down to refresh the library.", name]
+                              : [NSString stringWithFormat:@"“%@” was left where it is, with its ink and notes. "
+                                 "Free some storage if the iPad is nearly full, then try again.", name]
+                title:title];
+    [self reloadFiles];
 }
 
 - (void)showMessage:(NSString *)message title:(NSString *)title {
@@ -1295,6 +1331,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         if ([AnnotationStore moveLibraryItemFromPath:item.fullPath toPath:newPath isDirectory:item.isDirectory]) {
             [sSelf relocateLibraryPreferencesFromPath:item.fullPath toPath:newPath isDirectory:item.isDirectory];
             [sSelf reloadFiles];
+        } else {
+            [sSelf showMoveFailureForItem:item title:@"Could Not Rename"];
         }
     }]];
     [self presentViewController:ac animated:YES completion:nil];
@@ -1361,6 +1399,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             if ([AnnotationStore moveLibraryItemFromPath:item.fullPath toPath:newPath isDirectory:NO]) {
                 [sSelf relocateLibraryPreferencesFromPath:item.fullPath toPath:newPath isDirectory:NO];
                 [sSelf reloadFiles];
+            } else {
+                [sSelf showMoveFailureForItem:item title:@"Could Not Move"];
             }
         }]];
     }

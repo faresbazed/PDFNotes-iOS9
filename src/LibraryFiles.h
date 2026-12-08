@@ -3,4 +3,7 @@
 NSString *PDFUniqueDestination(NSString *directory, NSString *filename);
 NSString *PDFImportDocument(NSString *sourcePath, NSString *documents, NSError **error);
 BOOL PDFDuplicateDocument(NSString *sourcePath, NSString *copyName, NSString *documents, NSError **error);
-void PDFImportInboxDocuments(NSString *documents);
+// Returns the names of Inbox PDFs that could not be moved into the library; each stays in Inbox for the next sweep.
+NSArray<NSString *> *PDFImportInboxDocuments(NSString *documents);
+// Names up to three of the failed files, counts the rest, and says they are kept for another try.
+NSString *PDFInboxImportFailureMessage(NSArray<NSString *> *names);

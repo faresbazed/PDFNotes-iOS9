@@ -206,6 +206,77 @@ static void TestRetry(void) {
           "retry persists previously failed edits without requiring another edit");
 }
 
+static NSUInteger saveStateChanges;
+@interface SaveStateObserver : NSObject
+@end
+@implementation SaveStateObserver
+- (void)changed:(NSNotification *)note { saveStateChanges++; }
+@end
+
+static void SpinUntil(BOOL (^done)(void), NSTimeInterval limit) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:limit];
+    while (!done() && [deadline timeIntervalSinceNow] > 0) {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+}
+
+static void TestSaveFailureFeedback(void) {
+    Check(PDFAnnotationSaveRetryDelay(0) == 0 && PDFAnnotationSaveRetryDelay(1) == 2 && PDFAnnotationSaveRetryDelay(2) == 4 &&
+          PDFAnnotationSaveRetryDelay(4) == 16 && PDFAnnotationSaveRetryDelay(5) == 30 && PDFAnnotationSaveRetryDelay(500) == 30,
+          "save retries back off 2, 4, 8, 16 s and then stay at 30 s");
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *pdf = [documents stringByAppendingPathComponent:@"Feedback.pdf"];
+    TempStore *store = [[TempStore alloc] initWithPDFPath:pdf];
+    NSString *path = [TempStore annotationFilePathForPDFPath:pdf];
+    SaveStateObserver *observer = [[SaveStateObserver alloc] init];
+    [[NSNotificationCenter defaultCenter] addObserver:observer selector:@selector(changed:)
+                                                 name:PDFAnnotationSaveStateDidChangeNotification object:store];
+    saveStateChanges = 0;
+    Check(!store.saveFailing && !store.lastSaveError, "a new store is not failing");
+
+    [store addStroke:MakeStroke(Stroke.class, 3) onPage:0];
+    [store autosave];
+    [store flushSynchronously];
+    Check(!store.saveFailing && saveStateChanges == 0, "successful saves post no state change");
+
+    if (![fm removeItemAtPath:path error:NULL] ||
+        ![fm createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:NULL]) abort();
+    [store addStroke:MakeStroke(Stroke.class, 3) onPage:0];
+    [store autosave];
+    SpinUntil(^BOOL{ return store.saveFailing; }, 4);
+    Check(store.saveFailing && store.lastSaveError && saveStateChanges == 1,
+          "a failed background save is reported once, with its error, without another edit");
+    Check([store strokesForPage:0].count == 2, "the unsaved edits stay in memory");
+
+    NSUInteger before = store.snapshots;
+    SpinUntil(^BOOL{ return store.snapshots > before; }, 4);
+    Check(store.snapshots == before + 1 && store.saveFailing && saveStateChanges == 1,
+          "the store retries by itself after the first backoff and does not report the same failure twice");
+
+    [fm removeItemAtPath:path error:NULL];
+    SpinUntil(^BOOL{ return !store.saveFailing; }, 8);
+    Check(!store.saveFailing && !store.lastSaveError && saveStateChanges == 2 &&
+          [[[[TempStore alloc] initWithPDFPath:pdf] strokesForPage:0] count] == 2,
+          "once the disk accepts writes the retry saves everything and clears the failure");
+
+    if (![fm removeItemAtPath:path error:NULL] ||
+        ![fm createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:NULL]) abort();
+    [store addStroke:MakeStroke(Stroke.class, 3) onPage:0];
+    Check(![store flushSynchronously] && store.saveFailing && store.lastSaveError && saveStateChanges == 3,
+          "a failed explicit flush is reported too");
+    before = store.snapshots;
+    SpinUntil(^BOOL{ return store.snapshots > before; }, 1.5);
+    Check(store.snapshots == before, "an explicit flush stops the store's own retries");
+    [store markDirty];
+    [fm removeItemAtPath:path error:NULL];
+    SpinUntil(^BOOL{ return !store.saveFailing; }, 4);
+    Check(!store.saveFailing && saveStateChanges == 4 &&
+          [[[[TempStore alloc] initWithPDFPath:pdf] strokesForPage:0] count] == 3,
+          "marking the store dirty after a failed flush restarts the retries, which then save and clear the failure");
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+}
+
 static void Benchmark(void) {
     NSString *pdf = [documents stringByAppendingPathComponent:@"Bench.pdf"];
     TempStore *store = [[TempStore alloc] initWithPDFPath:pdf];
@@ -321,6 +392,7 @@ int main(void) { @autoreleasepool {
     TestConcurrentEdits();
     TestWarmResume();
     TestRetry();
+    TestSaveFailureFeedback();
     TestClearAllAnnotations();
     TestOverlongSidecar();
     Benchmark();

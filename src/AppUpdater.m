@@ -39,6 +39,13 @@ static BOOL PDFUpdateEvaluateTrust(SecTrustRef trust, NSArray<NSString *> *rootN
     NSURL *_ipa;
     BOOL _awaitingNotificationSettings;
     BOOL _installing;
+    NSUInteger _failedAttempts;
+    BOOL _oversized;
+    BOOL _stagingFailed;
+}
+
+static NSString *PDFUpdateStagingRoot(void) {
+    return [NSTemporaryDirectory() stringByAppendingPathComponent:@"PDFNotesUpdate"];
 }
 
 - (BOOL)isInstalling {
@@ -90,6 +97,9 @@ static BOOL PDFUpdateEvaluateTrust(SecTrustRef trust, NSArray<NSString *> *rootN
 - (void)checkFrom:(UIViewController *)presenter sender:(UIBarButtonItem *)sender {
     if (_installing || [self progressIsVisible]) return;
     [self reset];
+    // A package left behind when the app was closed mid-update is never reused.
+    [[NSFileManager defaultManager] removeItemAtPath:PDFUpdateStagingRoot() error:NULL];
+    _failedAttempts = 0;
     _presenter = presenter;
     _sender = sender;
     _progress = [UIAlertController alertControllerWithTitle:@"Checking for Updates…" message:@"Connecting to GitHub."
@@ -105,23 +115,80 @@ static BOOL PDFUpdateEvaluateTrust(SecTrustRef trust, NSArray<NSString *> *rootN
     _session = session;
     [_presenter presentViewController:_progress animated:YES completion:^{
         if (session != self->_session) return;
-        [[session dataTaskWithURL:[NSURL URLWithString:PDFUpdateReleaseEndpoint]
-                 completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            [self receivedRelease:data response:(NSHTTPURLResponse *)response error:error fromSession:session];
-        }] resume];
+        [self requestRelease];
     }];
+}
+
+- (void)requestRelease {
+    NSURLSession *session = _session;
+    [[session dataTaskWithURL:[NSURL URLWithString:PDFUpdateReleaseEndpoint]
+            completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        [self receivedRelease:data response:(NSHTTPURLResponse *)response error:error fromSession:session];
+    }] resume];
+}
+
+- (void)requestDownload {
+    _oversized = NO;
+    _stagingFailed = NO;
+    [self removeStagedIPA];
+    _progress.title = @"Downloading Update…";
+    _progress.message = @"0%";
+    [[_session downloadTaskWithURL:_update[@"url"]] resume];
+}
+
+// Waits and runs step again for a transient failure while tries remain. Cancel stops the wait.
+- (BOOL)retry:(SEL)step afterFailure:(PDFUpdateFailure)failure {
+    if (failure != PDFUpdateFailureTransient) return NO;
+    NSTimeInterval delay = PDFUpdateRetryDelay(++_failedAttempts);
+    if (delay <= 0) return NO;
+    _progress.message = [NSString stringWithFormat:@"Connection problem. Trying again (%lu of %lu)…",
+                         (unsigned long)(_failedAttempts + 1), (unsigned long)PDFUpdateMaxAttempts];
+    NSURLSession *session = _session;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(self) sSelf = weakSelf;
+        if (!sSelf || session != sSelf->_session) return;
+        if (![sSelf progressIsVisible]) { [sSelf reset]; return; }
+        void (*send)(id, SEL) = (void (*)(id, SEL))[sSelf methodForSelector:step];
+        send(sSelf, step);
+    });
+    return YES;
+}
+
+- (void)finishWithFailure:(PDFUpdateFailure)failure title:(NSString *)title httpStatus:(NSInteger)status {
+    NSString *message;
+    switch (failure) {
+        case PDFUpdateFailureTransient:
+            message = [NSString stringWithFormat:@"PDF Notes couldn't reach GitHub after %lu tries. Check your Wi-Fi connection and try again.",
+                       (unsigned long)PDFUpdateMaxAttempts];
+            break;
+        case PDFUpdateFailureSecurity:
+            message = @"The secure connection to GitHub could not be verified, so the update was stopped. "
+                       "Check the date and time in Settings, then try again.";
+            break;
+        default:
+            message = status ? [NSString stringWithFormat:@"GitHub returned an unexpected response (HTTP %ld). Try again later.", (long)status]
+                             : @"GitHub returned an unexpected response. Try again later.";
+            break;
+    }
+    [self finishCheckWithTitle:title message:[message stringByAppendingString:@" Nothing was installed."]];
 }
 
 - (void)receivedRelease:(NSData *)data response:(NSHTTPURLResponse *)response error:(NSError *)error
              fromSession:(NSURLSession *)session {
     if (session != _session) return;
     if (![self progressIsVisible]) { [self reset]; return; }
-    if (error || response.statusCode != 200 || !data.length ||
-        ![response.URL.absoluteString isEqual:PDFUpdateReleaseEndpoint]) {
-        [self finishCheckWithTitle:@"Could Not Check for Updates"
-                          message:@"PDF Notes couldn't reach the release on GitHub. Check your connection and try again."];
+    PDFUpdateFailure failure = PDFClassifyUpdateFailure(error, response.statusCode);
+    if (failure == PDFUpdateFailureNone &&
+        (!data.length || ![response.URL.absoluteString isEqual:PDFUpdateReleaseEndpoint])) {
+        failure = PDFUpdateFailurePermanent;
+    }
+    if (failure != PDFUpdateFailureNone) {
+        if ([self retry:@selector(requestRelease) afterFailure:failure]) return;
+        [self finishWithFailure:failure title:@"Could Not Check for Updates" httpStatus:error ? 0 : response.statusCode];
         return;
     }
+    _failedAttempts = 0;
     id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     NSString *installed = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     NSDictionary *update = nil;
@@ -139,9 +206,7 @@ static BOOL PDFUpdateEvaluateTrust(SecTrustRef trust, NSArray<NSString *> *rootN
             break;
     }
     _update = update;
-    _progress.title = @"Downloading Update…";
-    _progress.message = @"0%";
-    [[session downloadTaskWithURL:update[@"url"]] resume];
+    [self requestDownload];
 }
 
 - (void)URLSession:(NSURLSession *)session didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
@@ -167,7 +232,7 @@ static BOOL PDFUpdateEvaluateTrust(SecTrustRef trust, NSArray<NSString *> *rootN
     if (session != _session) return;
     if (![self progressIsVisible]) { [self reset]; return; }
     int64_t size = [_update[@"size"] longLongValue];
-    if (written > size) { [downloadTask cancel]; return; }
+    if (written > size) { _oversized = YES; [downloadTask cancel]; return; }
     _progress.message = [NSString stringWithFormat:@"%lld%%", (long long)(100 * written / size)];
 }
 
@@ -176,18 +241,38 @@ didFinishDownloadingToURL:(NSURL *)location {
     if (session != _session || ![self progressIsVisible] ||
         [(NSHTTPURLResponse *)downloadTask.response statusCode] != 200) return;
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString]
+    NSURL *directory = [NSURL fileURLWithPath:[PDFUpdateStagingRoot() stringByAppendingPathComponent:[NSUUID UUID].UUIDString]
                                    isDirectory:YES];
-    if (![fm createDirectoryAtURL:directory withIntermediateDirectories:NO attributes:nil error:NULL]) return;
+    if (![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL]) {
+        _stagingFailed = YES;
+        return;
+    }
     _ipa = [directory URLByAppendingPathComponent:@"PDFNotes.ipa"];
-    if (![fm moveItemAtURL:location toURL:_ipa error:NULL]) [self removeStagedIPA];
+    if (![fm moveItemAtURL:location toURL:_ipa error:NULL]) {
+        _stagingFailed = YES;
+        [self removeStagedIPA];
+    }
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (session != _session || ![task isKindOfClass:[NSURLSessionDownloadTask class]]) return;
     if (![self progressIsVisible]) { [self reset]; return; }
-    if (error || !_ipa) {
-        [self finishCheckWithTitle:@"Download Failed" message:@"The update could not be downloaded. Try again later."];
+    if (_oversized) {
+        [self finishCheckWithTitle:@"Update Not Verified"
+                          message:@"The download was larger than the PDF Notes release, so it was stopped. Nothing was installed."];
+        return;
+    }
+    if (_stagingFailed) {
+        [self finishCheckWithTitle:@"Download Failed"
+                          message:@"The update could not be saved on this iPad. Free some storage and try again. Nothing was installed."];
+        return;
+    }
+    NSInteger status = [(NSHTTPURLResponse *)task.response statusCode];
+    PDFUpdateFailure failure = PDFClassifyUpdateFailure(error, status);
+    if (failure == PDFUpdateFailureNone && !_ipa) failure = PDFUpdateFailurePermanent;
+    if (failure != PDFUpdateFailureNone) {
+        if ([self retry:@selector(requestDownload) afterFailure:failure]) return;
+        [self finishWithFailure:failure title:@"Download Failed" httpStatus:error ? 0 : status];
         return;
     }
     NSURL *ipa = _ipa;

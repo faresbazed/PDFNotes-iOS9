@@ -42,6 +42,11 @@ enum { PDFEditAllPages = -1 };
 - (NSArray<TextNote *> *)notesForPage:(NSInteger)pageIndex;
 @end
 
+// Posted on the main thread, with the store as object, when saveFailing changes.
+extern NSString *const PDFAnnotationSaveStateDidChangeNotification;
+// Seconds before the store retries by itself after `failures` failed saves in a row: 2, 4, 8, 16, then 30.
+NSTimeInterval PDFAnnotationSaveRetryDelay(NSUInteger failures);
+
 @interface AnnotationStore : NSObject
 
 @property (nonatomic, copy, readonly) NSString *pdfPath;
@@ -83,6 +88,9 @@ enum { PDFEditAllPages = -1 };
 // Persistence
 - (void)markDirty;
 - (BOOL)flushSynchronously;
+// YES from a failed save until the next successful one. Unsaved edits stay in memory and are retried.
+@property (nonatomic, readonly) BOOL saveFailing;
+@property (nonatomic, readonly) NSError *lastSaveError;
 
 // Library file management helpers
 + (NSString *)documentsDirectory;

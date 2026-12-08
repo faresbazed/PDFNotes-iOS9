@@ -100,13 +100,27 @@ BOOL PDFDuplicateDocument(NSString *sourcePath, NSString *copyName, NSString *do
     return copied;
 }
 
-void PDFImportInboxDocuments(NSString *documents) {
+NSArray<NSString *> *PDFImportInboxDocuments(NSString *documents) {
+    NSMutableArray *failed = [NSMutableArray array];
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *inbox = [documents stringByAppendingPathComponent:@"Inbox"];
     for (NSString *name in [fm contentsOfDirectoryAtPath:inbox error:NULL]) {
         if ([name hasPrefix:@"."] || ![name.pathExtension.lowercaseString isEqualToString:@"pdf"]) continue;
         NSString *source = [inbox stringByAppendingPathComponent:name];
         if (![[[fm attributesOfItemAtPath:source error:NULL] fileType] isEqualToString:NSFileTypeRegular]) continue;
-        PDFImportDocument(source, documents, NULL);
+        if (!PDFImportDocument(source, documents, NULL)) [failed addObject:name];
     }
+    return failed;
+}
+
+NSString *PDFInboxImportFailureMessage(NSArray<NSString *> *names) {
+    if (!names.count) return nil;
+    NSUInteger shown = MIN(names.count, (NSUInteger)3);
+    NSMutableArray *quoted = [NSMutableArray array];
+    for (NSUInteger i = 0; i < shown; i++) [quoted addObject:[NSString stringWithFormat:@"“%@”", [names objectAtIndex:i]]];
+    NSString *list = [quoted componentsJoinedByString:@", "];
+    if (names.count > shown) list = [list stringByAppendingFormat:@" and %lu more", (unsigned long)(names.count - shown)];
+    BOOL one = names.count == 1;
+    return [NSString stringWithFormat:@"%@ could not be added to the library. %@ kept in the Inbox folder and will be tried again "
+            "when you pull down to refresh. Free some storage if the iPad is nearly full.", list, one ? @"It is" : @"They are"];
 }
