@@ -12,11 +12,15 @@ To send a PDF to another app, long-press it and choose **Share Original PDF…**
 
 To reuse a pen or marker style, tap the active Pen or Marker button in the reader to open the style panel, then **Presets…**. **Save Current as Preset…** stores the tool, color and thickness under a name (up to 12 presets); tapping a preset switches to it. The last pen and marker settings you used are still remembered separately. Deleting a preset does not change ink already drawn.
 
+If your ink or notes cannot be saved (for example when storage is full), the reader shows a red **Changes not saved** bar. Your changes stay in memory and PDF Notes keeps retrying on its own; tap the bar to retry at once or to export an annotated copy. The bar disappears when the save succeeds. A PDF sent from another app that cannot be added to the library stays in the Inbox folder and is tried again on the next refresh.
+
 ## Updating with 3uTools without losing your PDFs
 
 **Back up before installing this or any other IPA.** A normal in-place update keeps Documents. If an installer deletes the app first, iOS removes its data container too; app code cannot prevent that.
 
 On a jailbroken iPad with AppSync, use **⋯ → Check for Updates…** in the main library (**+ → Check for Updates…** in v4.2 and earlier). Install the first version that includes this button manually. PDF Notes checks GitHub and verifies the downloaded IPA before offering an in-place install. If the device closes PDF Notes during the update, tap its Home Screen icon or allow the reopen reminder and tap it when the update finishes. If the jailbreak does not authorize in-app installs, share the verified IPA and follow the manual steps below. Do not uninstall PDF Notes to resolve an installation error.
+
+If the connection drops, times out or GitHub is briefly unavailable, the check and the download each try up to 3 times (after 2 and 4 seconds), and Cancel stops the wait. A connection that cannot be verified, a download that does not match the release, and a failed install are never retried. A package left over from an update that was interrupted is deleted at the next check, not reused.
 
 1. **You can back up before updating, even on v4.0.** Return to the library so edits are saved. Connect and unlock the iPad, then use 3uTools’ app file sharing (or iTunes File Sharing) to open **PDF Notes → Documents**. Copy **all its contents** to a new folder on your PC, including nested folders and `Annotations`. The PDFs alone do not contain your editable handwriting, notes or bookmarks.
 2. **Check the copy before installing.** Compare the folder contents and file sizes, open a few PDFs on the PC, and check that the annotation files are present if you marked up documents. Keep this copy until you have checked the updated library.

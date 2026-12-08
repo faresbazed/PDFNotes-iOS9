@@ -399,6 +399,7 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 @property (nonatomic, copy) NSIndexSet *bookmarks;
 @property (nonatomic) NSInteger lastPage;
 @property (nonatomic, readonly) BOOL succeeded;
+@property (nonatomic, readonly) NSError *error;
 @end
 
 @implementation PDFAnnotationWrite
@@ -443,7 +444,10 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
     NSFileManager *fm = [NSFileManager defaultManager];
     if (!hasAnnotations && (!_legacyPath || ![fm fileExistsAtPath:_legacyPath]) &&
         (!_priorPath || ![fm fileExistsAtPath:_priorPath])) {
-        return unlink(_path.fileSystemRepresentation) == 0 || errno == ENOENT || errno == ENAMETOOLONG;
+        if (unlink(_path.fileSystemRepresentation) == 0 || errno == ENOENT || errno == ENAMETOOLONG) return YES;
+        _error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno
+                                 userInfo:@{NSLocalizedDescriptionKey: @(strerror(errno))}];
+        return NO;
     }
 
     NSMutableDictionary *root = [NSMutableDictionary dictionary];
@@ -464,10 +468,13 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
                                                                    format:NSPropertyListXMLFormat_v1_0
                                                                   options:0
                                                                     error:&err];
-    if (!plistData) return NO;
-    if (![[NSFileManager defaultManager] createDirectoryAtPath:_path.stringByDeletingLastPathComponent
-                                   withIntermediateDirectories:YES attributes:nil error:NULL]) return NO;
-    return [plistData writeToFile:_path options:NSDataWritingAtomic error:NULL];
+    if (plistData &&
+        [[NSFileManager defaultManager] createDirectoryAtPath:_path.stringByDeletingLastPathComponent
+                                  withIntermediateDirectories:YES attributes:nil error:&err] &&
+        [plistData writeToFile:_path options:NSDataWritingAtomic error:&err]) return YES;
+    _error = err ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError
+                                    userInfo:@{NSLocalizedDescriptionKey: @"The annotation file could not be written."}];
+    return NO;
 }
 
 - (void)main {
@@ -500,6 +507,13 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 
 static const NSUInteger kMaxUndoSteps = 45;
 
+NSString *const PDFAnnotationSaveStateDidChangeNotification = @"PDFAnnotationSaveStateDidChangeNotification";
+
+NSTimeInterval PDFAnnotationSaveRetryDelay(NSUInteger failures) {
+    if (failures == 0) return 0;
+    return failures >= 5 ? 30.0 : (NSTimeInterval)(1u << failures);
+}
+
 @implementation AnnotationStore {
     NSMutableDictionary<NSString *, NSMutableArray<Stroke *> *> *_strokesByPage;
     NSMutableDictionary<NSString *, NSMutableArray<TextNote *> *> *_notesByPage;
@@ -510,6 +524,8 @@ static const NSUInteger kMaxUndoSteps = 45;
     NSString *_filePath;
     NSOperationQueue *_saveQueue;
     PDFAnnotationWrite *_pendingWrite;
+    NSUInteger _saveFailures;
+    BOOL _deallocating;
     PDFSaveBackgroundTask *_saveTask;
 }
 
@@ -595,6 +611,7 @@ static const NSUInteger kMaxUndoSteps = 45;
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _deallocating = YES;
     [self flushSynchronously];
 }
 
@@ -1090,16 +1107,52 @@ static const NSUInteger kMaxUndoSteps = 45;
     return write;
 }
 
+- (void)noteSaveResult:(PDFAnnotationWrite *)write {
+    BOOL failing = !write.succeeded;
+    _saveFailures = failing ? _saveFailures + 1 : 0;
+    _lastSaveError = failing ? write.error : nil;
+    if (failing == _saveFailing) return;
+    _saveFailing = failing;
+    if (_deallocating) return;
+    if ([NSThread isMainThread]) {
+        [self postSaveStateChange];
+    } else {
+        [self performSelectorOnMainThread:@selector(postSaveStateChange) withObject:nil waitUntilDone:NO];
+    }
+}
+
+- (void)postSaveStateChange {
+    [[NSNotificationCenter defaultCenter] postNotificationName:PDFAnnotationSaveStateDidChangeNotification object:self];
+}
+
 - (void)reapFinishedWrite {
-    if (_pendingWrite && !_pendingWrite.succeeded) _dirty = YES;
+    if (_pendingWrite) {
+        if (!_pendingWrite.succeeded) _dirty = YES;
+        [self noteSaveResult:_pendingWrite];
+    }
     _pendingWrite = nil;
     _saveTask = nil;
 }
 
 - (void)enqueueSnapshot {
-    _pendingWrite = [self newWrite];
+    PDFAnnotationWrite *write = [self newWrite];
+    __weak typeof(self) weakSelf = self;
+    __weak PDFAnnotationWrite *weakWrite = write;
+    write.completionBlock = ^{
+        [weakSelf performSelectorOnMainThread:@selector(writeFinished:) withObject:weakWrite waitUntilDone:NO];
+    };
+    _pendingWrite = write;
     _dirty = NO;
-    [_saveQueue addOperation:_pendingWrite];
+    [_saveQueue addOperation:write];
+}
+
+// A failed background save is noticed and retried here, without waiting for another edit.
+- (void)writeFinished:(PDFAnnotationWrite *)write {
+    if (!write || write != _pendingWrite || !write.isFinished || write.isCancelled) return;
+    [self reapFinishedWrite];
+    if (!_saveFailing) return;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(autosave) object:nil];
+    [self performSelector:@selector(autosave) withObject:nil afterDelay:PDFAnnotationSaveRetryDelay(_saveFailures)];
 }
 
 - (void)autosave {
@@ -1121,6 +1174,7 @@ static const NSUInteger kMaxUndoSteps = 45;
         PDFAnnotationWrite *write = [self newWrite];
         [write start];
         _dirty = !write.succeeded;
+        [self noteSaveResult:write];
     }
     return !_dirty;
 }

@@ -44,7 +44,8 @@
     NSString *finalPath = PDFImportDocument(url.path, [AnnotationStore documentsDirectory], &error);
     if (!finalPath) {
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Could Not Import PDF"
-                                                                       message:error.localizedDescription
+                                                                       message:[(error.localizedDescription ?: @"The file could not be copied into the library.")
+                                                                                   stringByAppendingString:@"\n\nThe original file was not changed. Free some storage if the iPad is nearly full, then open it in PDF Notes again."]
                                                                 preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
         UIViewController *presenter = self.nav;

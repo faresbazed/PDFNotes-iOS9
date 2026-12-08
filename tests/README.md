@@ -109,7 +109,9 @@ tracks background-task grants, denial, expiration and exactly-once endings;
 the host does not simulate iOS suspension. A second fixture runs the reader's
 open method with controlled queues and a real annotation store, including Back
 before decoding and before publication. A directory obstructing the
-sidecar tests failed writes and retry without another edit. The printed
+sidecar tests failed writes and retry without another edit. It also checks that a failed
+background save is reported once, retried by the store after its backoff, and
+cleared by the next successful save. The printed
 30,000-point autosave callback timing measures the host, not iPad frame time.
 
 ## One-time Ubuntu setup

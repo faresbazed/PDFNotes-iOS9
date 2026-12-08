@@ -57,11 +57,16 @@ int main(void) { @autoreleasepool {
         NSError *error = nil;
         Check(!PDFImportDocument(source, docs, &error) && error && [Read(source) isEqual:@"incoming"] &&
               ![fm fileExistsAtPath:numbered], "a failed handoff leaves the source in Inbox and returns an error");
-        PDFImportInboxDocuments(docs);
-        Check([Read(source) isEqual:@"incoming"], "a failed sweep also leaves the source for retry");
+        Check([PDFImportInboxDocuments(docs) isEqual:@[@"Lecture.PDF"]] && [Read(source) isEqual:@"incoming"],
+              "a failed sweep also leaves the source for retry and names it");
         if (chmod(docs.fileSystemRepresentation, 0755)) abort();
     }
-    PDFImportInboxDocuments(docs);
+    Check(PDFImportInboxDocuments(docs).count == 0, "a successful sweep reports no failures");
+    Check(!PDFInboxImportFailureMessage(@[]) && !PDFInboxImportFailureMessage(nil) &&
+          [PDFInboxImportFailureMessage(@[@"A.pdf"]) hasPrefix:@"“A.pdf” could not be added to the library. It is kept"] &&
+          [PDFInboxImportFailureMessage((@[@"A.pdf", @"B.pdf", @"C.pdf"])) hasPrefix:@"“A.pdf”, “B.pdf”, “C.pdf” could not be added to the library. They are kept"] &&
+          [PDFInboxImportFailureMessage((@[@"A.pdf", @"B.pdf", @"C.pdf", @"D.pdf", @"E.pdf"])) hasPrefix:@"“A.pdf”, “B.pdf”, “C.pdf” and 2 more could not"],
+          "the Inbox failure message names up to three files and counts the rest");
     Check([Read(existing) isEqual:@"original"] && [Read(numbered) isEqual:@"incoming"] &&
           ![fm fileExistsAtPath:source], "sweep moves a PDF once without overwriting its namesake");
     for (NSString *name in ignored) {
