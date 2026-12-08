@@ -25,3 +25,6 @@ build/tests/pdf-to-unicode-tests
 clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
     tests/UpdateReleaseTests.m src/UpdateRelease.m -o build/tests/update-release-tests $(gnustep-config --base-libs)
 build/tests/update-release-tests
+clang $(gnustep-config --objc-flags) -I"$(gcc -print-file-name=include)" -Isrc \
+    tests/PDFDesignTokensTests.m src/PDFDesignTokens.m -o build/tests/design-token-tests $(gnustep-config --base-libs) -lm
+build/tests/design-token-tests

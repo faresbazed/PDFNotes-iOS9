@@ -1,6 +1,7 @@
 #import "NavigationSheetController.h"
 #import "PDFIcons.h"
 #import "ReaderNavigation.h"
+#import "PDFTheme.h"
 
 @interface PDFThumbCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *thumbImageView;
@@ -24,22 +25,22 @@
         _thumbImageView.clipsToBounds = YES;
         _thumbImageView.layer.cornerRadius = 4.0f;
         _thumbImageView.layer.borderWidth = 1.0f;
-        _thumbImageView.layer.borderColor = [UIColor colorWithWhite:0.78f alpha:1.0f].CGColor;
+        _thumbImageView.layer.borderColor = PDFColor(PDFColorSeparator).CGColor;
         [self.contentView addSubview:_thumbImageView];
 
         _bookmarkIcon = [[UIImageView alloc] initWithImage:PDFIconBookmark(YES)];
-        _bookmarkIcon.tintColor = [UIColor colorWithRed:0.92f green:0.26f blue:0.24f alpha:1.0f];
+        _bookmarkIcon.tintColor = PDFColor(PDFColorDanger);
         _bookmarkIcon.hidden = YES;
         [self.contentView addSubview:_bookmarkIcon];
 
         _pageLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        _pageLabel.font = [UIFont boldSystemFontOfSize:12.0f];
+        _pageLabel.font = PDFFont(PDFTypeBadge);
         _pageLabel.textAlignment = NSTextAlignmentCenter;
-        _pageLabel.textColor = [UIColor colorWithWhite:0.22f alpha:1.0f];
+        _pageLabel.textColor = PDFColor(PDFColorTextPrimary);
         [self.contentView addSubview:_pageLabel];
 
         _inkDot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 7, 7)];
-        _inkDot.backgroundColor = [UIColor colorWithRed:0.16f green:0.50f blue:0.96f alpha:1.0f];
+        _inkDot.backgroundColor = PDFColor(PDFColorAccent);
         _inkDot.layer.cornerRadius = 3.5f;
         _inkDot.hidden = YES;
         [self.contentView addSubview:_inkDot];
@@ -116,7 +117,7 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.edgesForExtendedLayout = UIRectEdgeNone;
-    self.view.backgroundColor = [UIColor colorWithRed:0.95f green:0.95f blue:0.97f alpha:1.0f];
+    self.view.backgroundColor = PDFColor(PDFColorBackground);
 
     _outlineItems = [_doc outlineItems] ?: @[];
 
@@ -168,8 +169,8 @@
     _emptyLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _emptyLabel.textAlignment = NSTextAlignmentCenter;
     _emptyLabel.numberOfLines = 0;
-    _emptyLabel.font = [UIFont systemFontOfSize:15.0f];
-    _emptyLabel.textColor = [UIColor colorWithWhite:0.48f alpha:1.0f];
+    _emptyLabel.font = PDFFont(PDFTypeBody);
+    _emptyLabel.textColor = PDFColor(PDFColorTextSecondary);
     _emptyLabel.hidden = YES;
     [self.view addSubview:_emptyLabel];
 }
@@ -270,12 +271,12 @@
 
     if (page == _currentPage) {
         cell.thumbImageView.layer.borderWidth = 2.5f;
-        cell.thumbImageView.layer.borderColor = [UIColor colorWithRed:0.14f green:0.48f blue:0.96f alpha:1.0f].CGColor;
-        cell.pageLabel.textColor = [UIColor colorWithRed:0.12f green:0.44f blue:0.92f alpha:1.0f];
+        cell.thumbImageView.layer.borderColor = PDFColor(PDFColorAccent).CGColor;
+        cell.pageLabel.textColor = PDFColor(PDFColorAccent);
     } else {
         cell.thumbImageView.layer.borderWidth = 1.0f;
-        cell.thumbImageView.layer.borderColor = [UIColor colorWithWhite:0.78f alpha:1.0f].CGColor;
-        cell.pageLabel.textColor = [UIColor colorWithWhite:0.22f alpha:1.0f];
+        cell.thumbImageView.layer.borderColor = PDFColor(PDFColorSeparator).CGColor;
+        cell.pageLabel.textColor = PDFColor(PDFColorTextPrimary);
     }
 
     UIImage *cached = [_thumbCache objectForKey:@(page)];
@@ -330,7 +331,7 @@
         PDFOutlineItem *item = _outlineItems[(NSUInteger)indexPath.row];
         NSString *indent = [@"" stringByPaddingToLength:(NSUInteger)(item.level * 3) withString:@" " startingAtIndex:0];
         cell.textLabel.text = [indent stringByAppendingString:item.title];
-        cell.textLabel.font = (item.level == 0) ? [UIFont boldSystemFontOfSize:15.0f] : [UIFont systemFontOfSize:14.0f];
+        cell.textLabel.font = PDFFont(item.level == 0 ? PDFTypeBodyStrong : PDFTypeBody);
         cell.detailTextLabel.text = [NSString stringWithFormat:@"p. %ld", (long)(item.pageIndex + 1)];
         cell.imageView.image = nil;
     } else {
@@ -340,7 +341,7 @@
         NSUInteger strokeCount = [_store strokesForPage:page].count;
         NSUInteger noteCount = [_store notesForPage:page].count;
 
-        cell.textLabel.font = [UIFont boldSystemFontOfSize:15.0f];
+        cell.textLabel.font = PDFFont(PDFTypeBodyStrong);
         cell.textLabel.text = [NSString stringWithFormat:@"Page %ld", (long)(page + 1)];
 
         NSMutableArray *tags = [NSMutableArray array];
@@ -351,9 +352,7 @@
         cell.detailTextLabel.text = [tags componentsJoinedByString:@" · "];
 
         cell.imageView.image = bm ? PDFIconBookmark(YES) : PDFIconPen();
-        cell.imageView.tintColor = bm
-            ? [UIColor colorWithRed:0.92f green:0.26f blue:0.24f alpha:1.0f]
-            : [UIColor colorWithRed:0.16f green:0.50f blue:0.96f alpha:1.0f];
+        cell.imageView.tintColor = PDFColor(bm ? PDFColorDanger : PDFColorAccent);
     }
     return cell;
 }

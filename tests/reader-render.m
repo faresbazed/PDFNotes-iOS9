@@ -62,12 +62,15 @@ static void checkNoteExportLayout(void) {
 @interface FakeUI : NSObject {
     BOOL _dragging, _decelerating, _zooming;
     NSInteger _lastPageIndex;
+    NSString *_accessibilityLabel;
 }
 @property BOOL dragging, decelerating, zooming;
 @property NSInteger lastPageIndex;
+@property (retain) NSString *accessibilityLabel;
 @end
 @implementation FakeUI
 @synthesize dragging = _dragging, decelerating = _decelerating, zooming = _zooming, lastPageIndex = _lastPageIndex;
+@synthesize accessibilityLabel = _accessibilityLabel;
 - (CGFloat)zoomScale { return 1; }
 - (NSInteger)pageCount { return 6; }
 - (void)setTitle:(NSString *)title forState:(int)state {}
@@ -137,6 +140,7 @@ int main(void) {
         [r updateVisiblePagesForceRender:NO];
         assert(![r->_loadedPages objectForKey:@1] && r->_store.lastPageIndex == 5);
         assert(r->hudUpdates == 2);
+        assert([r->_pagePillBtn.accessibilityLabel isEqualToString:@"Page 6 of 6"]);
         puts("Reader raster limits, visible-first scheduling, HUD and eviction passed.");
     }
     return 0;
