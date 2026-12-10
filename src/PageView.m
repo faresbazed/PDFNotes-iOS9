@@ -76,7 +76,23 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
             return nil;
         }
 
-        [base drawInRect:(CGRect){CGPointZero, size}];
+        if (base) {
+            // Copy the baked ink pixel for pixel. Drawing it into `size` resamples it whenever
+            // size * scale is fractional, and that blur compounds with every appended batch.
+            CGImageRef baked = base.CGImage;
+            size_t pw = CGBitmapContextGetWidth(ctx);
+            size_t ph = CGBitmapContextGetHeight(ctx);
+            if (baked && CGImageGetWidth(baked) == pw && CGImageGetHeight(baked) == ph) {
+                CGContextSaveGState(ctx);
+                CGContextConcatCTM(ctx, CGAffineTransformInvert(CGContextGetCTM(ctx)));
+                CGContextSetBlendMode(ctx, kCGBlendModeCopy);
+                CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+                CGContextDrawImage(ctx, CGRectMake(0.0f, 0.0f, (CGFloat)pw, (CGFloat)ph), baked);
+                CGContextRestoreGState(ctx);
+            } else {
+                [base drawInRect:(CGRect){CGPointZero, size}];
+            }
+        }
         for (Stroke *s in strokes) {
             if (token && token.isCancelled) {
                 UIGraphicsEndImageContext();
