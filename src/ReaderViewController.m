@@ -1011,6 +1011,13 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     CGFloat panelW = MIN(308.0f, boundsSz.width - chromeLeft - 10.0f);
     CGFloat panelY = CGRectGetMidY(colorInView) - kStylePanelHeight * 0.5f;
     panelY = MAX(kChromeTop, MIN(boundsSz.height - kStylePanelHeight - 10.0f, panelY));
+    if (chromeLeft < railRight) {
+        // Over the rail the panel goes below or above the Style button so the button can still close it.
+        CGFloat below = CGRectGetMaxY(colorInView) + 8.0f;
+        CGFloat above = CGRectGetMinY(colorInView) - 8.0f - kStylePanelHeight;
+        if (below + kStylePanelHeight <= boundsSz.height - 10.0f) panelY = below;
+        else if (above >= kChromeTop) panelY = above;
+    }
     _stylePanel.frame = CGRectMake(chromeLeft, floorf((float)panelY), panelW, kStylePanelHeight);
     _stylePanel.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_stylePanel.bounds cornerRadius:PDFRadiusPanel].CGPath;
 
