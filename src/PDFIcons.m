@@ -1,361 +1,207 @@
 #import "PDFIcons.h"
 
-static UIImage *PDFRenderTemplateIcon(CGSize size, void (^drawBlock)(CGContextRef ctx)) {
+// Each icon is a list of layers, "kind|path", drawn in order on a 22pt grid.
+// kind: "fill", "stroke:<width>" or "clear:<width>" (a stroke that cuts through the layers below).
+// path: M x y, L x y, Q cx cy x y, C c1x c1y c2x c2y x y, Z, O cx cy r (circle), R x y w h r (rounded rect).
+static UIBezierPath *PDFIconPath(NSString *spec) {
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    NSScanner *scanner = [NSScanner scannerWithString:spec];
+    NSCharacterSet *commands = [NSCharacterSet uppercaseLetterCharacterSet];
+    NSString *command = nil;
+    while ([scanner scanCharactersFromSet:commands intoString:&command]) {
+        // One letter per command; "Z" directly before the next command scans as one run.
+        for (NSUInteger i = 0; i + 1 < command.length; i++) {
+            if ([command characterAtIndex:i] == 'Z') [path closePath];
+        }
+        double v[6] = {0};
+        NSUInteger count = 0;
+        while (count < 6 && [scanner scanDouble:&v[count]]) count++;
+        switch ([command characterAtIndex:command.length - 1]) {
+            case 'M': [path moveToPoint:CGPointMake((CGFloat)v[0], (CGFloat)v[1])]; break;
+            case 'L': [path addLineToPoint:CGPointMake((CGFloat)v[0], (CGFloat)v[1])]; break;
+            case 'Q': [path addQuadCurveToPoint:CGPointMake((CGFloat)v[2], (CGFloat)v[3])
+                                   controlPoint:CGPointMake((CGFloat)v[0], (CGFloat)v[1])]; break;
+            case 'C': [path addCurveToPoint:CGPointMake((CGFloat)v[4], (CGFloat)v[5])
+                              controlPoint1:CGPointMake((CGFloat)v[0], (CGFloat)v[1])
+                              controlPoint2:CGPointMake((CGFloat)v[2], (CGFloat)v[3])]; break;
+            case 'Z': [path closePath]; break;
+            case 'O': [path appendPath:[UIBezierPath bezierPathWithOvalInRect:
+                           CGRectMake((CGFloat)(v[0] - v[2]), (CGFloat)(v[1] - v[2]), (CGFloat)(v[2] * 2.0), (CGFloat)(v[2] * 2.0))]]; break;
+            case 'R': [path appendPath:[UIBezierPath bezierPathWithRoundedRect:
+                           CGRectMake((CGFloat)v[0], (CGFloat)v[1], (CGFloat)v[2], (CGFloat)v[3]) cornerRadius:(CGFloat)v[4]]]; break;
+            default: break;
+        }
+    }
+    return path;
+}
+
+// Main thread only, like the rest of UIKit drawing here.
+static UIImage *PDFIcon(NSString *name, CGSize size, CGFloat scale, NSArray<NSString *> *layers) {
+    static NSMutableDictionary<NSString *, UIImage *> *cache;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    UIImage *cached = cache[name];
+    if (cached) return cached;
+
     UIGraphicsBeginImageContextWithOptions(size, NO, 0.0f);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
-    if (ctx && drawBlock) {
-        [[UIColor blackColor] setStroke];
-        [[UIColor blackColor] setFill];
-        CGContextSetLineCap(ctx, kCGLineCapRound);
-        CGContextSetLineJoin(ctx, kCGLineJoinRound);
-        drawBlock(ctx);
+    CGContextScaleCTM(ctx, scale, scale);
+    [[UIColor blackColor] set];
+    for (NSString *layer in layers) {
+        NSArray<NSString *> *parts = [layer componentsSeparatedByString:@"|"];
+        NSArray<NSString *> *kind = [parts[0] componentsSeparatedByString:@":"];
+        UIBezierPath *path = PDFIconPath(parts[1]);
+        if ([kind[0] isEqualToString:@"fill"]) {
+            [path fill];
+            continue;
+        }
+        path.lineWidth = (CGFloat)[kind[1] doubleValue];
+        path.lineCapStyle = kCGLineCapRound;
+        path.lineJoinStyle = kCGLineJoinRound;
+        [path strokeWithBlendMode:[kind[0] isEqualToString:@"clear"] ? kCGBlendModeClear : kCGBlendModeNormal alpha:1.0f];
     }
-    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIImage *img = [UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     UIGraphicsEndImageContext();
-    return [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    if (img) cache[name] = img;
+    return img;
 }
 
 UIImage *PDFIconBack(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 2.2f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(13.5f, 4.5f)];
-        [p addLineToPoint:CGPointMake(7.0f, 11.0f)];
-        [p addLineToPoint:CGPointMake(13.5f, 17.5f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Back", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"stroke:2.4|M13.5 4.5L7 11L13.5 17.5" ]);
 }
 
 UIImage *PDFIconChevron(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(14.0f, 20.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 2.1f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(4.5f, 4.5f)];
-        [p addLineToPoint:CGPointMake(10.0f, 10.0f)];
-        [p addLineToPoint:CGPointMake(4.5f, 15.5f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Chevron", CGSizeMake(14.0f, 20.0f), 1.0f, @[
+        @"stroke:2.4|M4.5 4.5L10 10L4.5 15.5" ]);
 }
 
 UIImage *PDFIconRead(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *book = [UIBezierPath bezierPath];
-        book.lineWidth = 1.75f;
-        book.lineCapStyle = kCGLineCapRound;
-        book.lineJoinStyle = kCGLineJoinRound;
-        // Left page
-        [book moveToPoint:CGPointMake(11.0f, 6.0f)];
-        [book addQuadCurveToPoint:CGPointMake(3.0f, 5.2f) controlPoint:CGPointMake(7.0f, 4.5f)];
-        [book addLineToPoint:CGPointMake(3.0f, 16.8f)];
-        [book addQuadCurveToPoint:CGPointMake(11.0f, 17.8f) controlPoint:CGPointMake(7.0f, 16.2f)];
-        // Right page
-        [book moveToPoint:CGPointMake(11.0f, 6.0f)];
-        [book addQuadCurveToPoint:CGPointMake(19.0f, 5.2f) controlPoint:CGPointMake(15.0f, 4.5f)];
-        [book addLineToPoint:CGPointMake(19.0f, 16.8f)];
-        [book addQuadCurveToPoint:CGPointMake(11.0f, 17.8f) controlPoint:CGPointMake(15.0f, 16.2f)];
-        // Spine
-        [book moveToPoint:CGPointMake(11.0f, 6.0f)];
-        [book addLineToPoint:CGPointMake(11.0f, 17.8f)];
-        [book stroke];
-    });
+    return PDFIcon(@"Read", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M10.2 5.8Q6.5 3.6 2.5 4.6L2.5 16.6Q6.5 15.8 10.2 18Z",
+        @"fill|M11.8 5.8Q15.5 3.6 19.5 4.6L19.5 16.6Q15.5 15.8 11.8 18Z" ]);
 }
 
 UIImage *PDFIconPen(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.75f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(4.0f, 18.0f)];
-        [p addLineToPoint:CGPointMake(5.2f, 13.6f)];
-        [p addLineToPoint:CGPointMake(14.8f, 4.0f)];
-        [p addLineToPoint:CGPointMake(18.0f, 7.2f)];
-        [p addLineToPoint:CGPointMake(8.4f, 16.8f)];
-        [p closePath];
-        [p moveToPoint:CGPointMake(12.6f, 6.2f)];
-        [p addLineToPoint:CGPointMake(15.8f, 9.4f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Pen", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M3.4 18.6L4.8 13.6L12.4 6L16 9.6L8.4 17.2Z",
+        @"fill|M13.6 4.8L14.8 3.6Q15.6 2.9 16.4 3.6L18.4 5.6Q19.1 6.4 18.4 7.2L17.2 8.4Z" ]);
 }
 
 UIImage *PDFIconMarker(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.75f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        // Chisel highlighter body
-        [p moveToPoint:CGPointMake(7.0f, 14.5f)];
-        [p addLineToPoint:CGPointMake(14.5f, 4.0f)];
-        [p addLineToPoint:CGPointMake(18.5f, 7.5f)];
-        [p addLineToPoint:CGPointMake(10.5f, 17.0f)];
-        [p closePath];
-        // Chisel nib
-        [p moveToPoint:CGPointMake(7.0f, 14.5f)];
-        [p addLineToPoint:CGPointMake(4.2f, 18.0f)];
-        [p addLineToPoint:CGPointMake(8.2f, 18.0f)];
-        [p addLineToPoint:CGPointMake(10.5f, 17.0f)];
-        // Highlight bar at bottom
-        [p moveToPoint:CGPointMake(3.5f, 19.6f)];
-        [p addLineToPoint:CGPointMake(15.5f, 19.6f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Marker", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M7.4 13.6L14.5 3.6L18.6 7.2L10.9 16.4Z",
+        @"fill|M6.4 14.8L9.8 17.5L8.4 18.4L4 18.4Z",
+        @"stroke:2|M3.5 20.4L15.5 20.4" ]);
 }
 
 UIImage *PDFIconEraser(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.75f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(8.0f, 18.0f)];
-        [p addLineToPoint:CGPointMake(3.8f, 13.8f)];
-        [p addLineToPoint:CGPointMake(12.8f, 4.8f)];
-        [p addLineToPoint:CGPointMake(18.2f, 10.2f)];
-        [p addLineToPoint:CGPointMake(10.4f, 18.0f)];
-        [p closePath];
-        [p moveToPoint:CGPointMake(8.2f, 9.4f)];
-        [p addLineToPoint:CGPointMake(13.6f, 14.8f)];
-        [p moveToPoint:CGPointMake(10.4f, 18.0f)];
-        [p addLineToPoint:CGPointMake(18.5f, 18.0f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Eraser", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M8 18L3.8 13.8Q3.2 13.2 3.8 12.6L12.2 4.2Q12.8 3.6 13.4 4.2L18.4 9.2Q19 9.8 18.4 10.4L10.8 18Z",
+        @"clear:1.5|M7.4 9.6L13.2 15.4",
+        @"stroke:1.9|M11.5 18.5L18.5 18.5" ]);
 }
 
 UIImage *PDFIconNote(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.5f, 3.5f, 15.0f, 15.0f) cornerRadius:2.5f];
-        p.lineWidth = 1.75f;
-        [p stroke];
-
-        UIBezierPath *lines = [UIBezierPath bezierPath];
-        lines.lineWidth = 1.6f;
-        lines.lineCapStyle = kCGLineCapRound;
-        [lines moveToPoint:CGPointMake(7.0f, 8.0f)];
-        [lines addLineToPoint:CGPointMake(15.0f, 8.0f)];
-        [lines moveToPoint:CGPointMake(7.0f, 11.5f)];
-        [lines addLineToPoint:CGPointMake(13.5f, 11.5f)];
-        [lines moveToPoint:CGPointMake(7.0f, 15.0f)];
-        [lines addLineToPoint:CGPointMake(11.0f, 15.0f)];
-        [lines stroke];
-    });
+    return PDFIcon(@"Note", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|R3.5 3.5 15 15 2.6",
+        @"clear:1.6|M7 8L15 8M7 11.5L13.5 11.5M7 15L11 15" ]);
 }
 
 UIImage *PDFIconUndo(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.85f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(8.5f, 5.5f)];
-        [p addLineToPoint:CGPointMake(4.2f, 9.5f)];
-        [p addLineToPoint:CGPointMake(8.5f, 13.5f)];
-        [p moveToPoint:CGPointMake(4.8f, 9.5f)];
-        [p addLineToPoint:CGPointMake(13.0f, 9.5f)];
-        [p addArcWithCenter:CGPointMake(13.0f, 13.5f) radius:4.0f startAngle:-(CGFloat)M_PI_2 endAngle:(CGFloat)M_PI_2 clockwise:YES];
-        [p addLineToPoint:CGPointMake(9.5f, 17.5f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Undo", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M9.5 4.2L3.2 9.5L9.5 14.8Z",
+        @"stroke:2.4|M8 9.5L13 9.5C18.6 9.5 18.6 17.6 13 17.6L10 17.6" ]);
 }
 
 UIImage *PDFIconRedo(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.85f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(13.5f, 5.5f)];
-        [p addLineToPoint:CGPointMake(17.8f, 9.5f)];
-        [p addLineToPoint:CGPointMake(13.5f, 13.5f)];
-        [p moveToPoint:CGPointMake(17.2f, 9.5f)];
-        [p addLineToPoint:CGPointMake(9.0f, 9.5f)];
-        [p addArcWithCenter:CGPointMake(9.0f, 13.5f) radius:4.0f startAngle:-(CGFloat)M_PI_2 endAngle:(CGFloat)M_PI_2 clockwise:NO];
-        [p addLineToPoint:CGPointMake(12.5f, 17.5f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Redo", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M12.5 4.2L18.8 9.5L12.5 14.8Z",
+        @"stroke:2.4|M14 9.5L9 9.5C3.4 9.5 3.4 17.6 9 17.6L12 17.6" ]);
 }
 
 UIImage *PDFIconTrash(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.75f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(4.0f, 6.5f)];
-        [p addLineToPoint:CGPointMake(18.0f, 6.5f)];
-        [p moveToPoint:CGPointMake(8.5f, 6.5f)];
-        [p addLineToPoint:CGPointMake(8.5f, 4.2f)];
-        [p addLineToPoint:CGPointMake(13.5f, 4.2f)];
-        [p addLineToPoint:CGPointMake(13.5f, 6.5f)];
-        [p moveToPoint:CGPointMake(6.0f, 6.5f)];
-        [p addLineToPoint:CGPointMake(6.8f, 18.2f)];
-        [p addLineToPoint:CGPointMake(15.2f, 18.2f)];
-        [p addLineToPoint:CGPointMake(16.0f, 6.5f)];
-        [p moveToPoint:CGPointMake(9.5f, 9.8f)];
-        [p addLineToPoint:CGPointMake(9.5f, 15.2f)];
-        [p moveToPoint:CGPointMake(12.5f, 9.8f)];
-        [p addLineToPoint:CGPointMake(12.5f, 15.2f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Trash", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|R3.5 5 15 2.4 1",
+        @"fill|R8.5 3 5 2.8 1",
+        @"fill|M5.6 8.6L16.4 8.6L15.6 18Q15.5 19 14.5 19L7.5 19Q6.5 19 6.4 18Z",
+        @"clear:1.4|M9.4 11L9.4 16.4M12.6 11L12.6 16.4" ]);
 }
 
 UIImage *PDFIconShare(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.8f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(11.0f, 13.5f)];
-        [p addLineToPoint:CGPointMake(11.0f, 3.5f)];
-        [p moveToPoint:CGPointMake(7.6f, 6.8f)];
-        [p addLineToPoint:CGPointMake(11.0f, 3.4f)];
-        [p addLineToPoint:CGPointMake(14.4f, 6.8f)];
-        [p moveToPoint:CGPointMake(6.8f, 9.5f)];
-        [p addLineToPoint:CGPointMake(5.0f, 9.5f)];
-        [p addLineToPoint:CGPointMake(5.0f, 18.5f)];
-        [p addLineToPoint:CGPointMake(17.0f, 18.5f)];
-        [p addLineToPoint:CGPointMake(17.0f, 9.5f)];
-        [p addLineToPoint:CGPointMake(15.2f, 9.5f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Share", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|R4.5 9 13 10 2",
+        @"clear:5.2|M11 13L11 9",
+        @"stroke:2.2|M11 13.5L11 3.6M7.6 6.8L11 3.4L14.4 6.8" ]);
 }
 
 UIImage *PDFIconGrid(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        CGFloat rects[4][4] = {
-            {4.0f, 4.0f, 5.8f, 5.8f},
-            {12.2f, 4.0f, 5.8f, 5.8f},
-            {4.0f, 12.2f, 5.8f, 5.8f},
-            {12.2f, 12.2f, 5.8f, 5.8f},
-        };
-        for (int i = 0; i < 4; i++) {
-            UIBezierPath *r = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(rects[i][0], rects[i][1], rects[i][2], rects[i][3]) cornerRadius:1.4f];
-            r.lineWidth = 1.7f;
-            [r stroke];
-        }
-    });
-}
-
-UIImage *PDFIconBookmark(BOOL filled) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.8f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(6.0f, 4.0f)];
-        [p addLineToPoint:CGPointMake(16.0f, 4.0f)];
-        [p addLineToPoint:CGPointMake(16.0f, 18.5f)];
-        [p addLineToPoint:CGPointMake(11.0f, 14.5f)];
-        [p addLineToPoint:CGPointMake(6.0f, 18.5f)];
-        [p closePath];
-        if (filled) {
-            [p fill];
-        } else {
-            [p stroke];
-        }
-    });
+    return PDFIcon(@"Grid", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|R3.5 3.5 6.6 6.6 1.6",
+        @"fill|R11.9 3.5 6.6 6.6 1.6",
+        @"fill|R3.5 11.9 6.6 6.6 1.6",
+        @"fill|R11.9 11.9 6.6 6.6 1.6" ]);
 }
 
 UIImage *PDFIconSearch(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *c = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(4.0f, 4.0f, 10.8f, 10.8f)];
-        c.lineWidth = 1.85f;
-        [c stroke];
-
-        UIBezierPath *h = [UIBezierPath bezierPath];
-        h.lineWidth = 2.0f;
-        h.lineCapStyle = kCGLineCapRound;
-        [h moveToPoint:CGPointMake(13.4f, 13.4f)];
-        [h addLineToPoint:CGPointMake(18.0f, 18.0f)];
-        [h stroke];
-    });
+    return PDFIcon(@"Search", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"stroke:2.6|O9.4 9.4 5.2",
+        @"stroke:3|M13.8 13.8L18 18" ]);
 }
 
 UIImage *PDFIconCrop(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.8f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(6.5f, 3.0f)];
-        [p addLineToPoint:CGPointMake(6.5f, 15.5f)];
-        [p addLineToPoint:CGPointMake(19.0f, 15.5f)];
-        [p moveToPoint:CGPointMake(3.0f, 6.5f)];
-        [p addLineToPoint:CGPointMake(15.5f, 6.5f)];
-        [p addLineToPoint:CGPointMake(15.5f, 19.0f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Crop", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"stroke:2.4|M6.5 3L6.5 15.5L19 15.5M3 6.5L15.5 6.5L15.5 19" ]);
 }
 
 UIImage *PDFIconTheme(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.8f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p addArcWithCenter:CGPointMake(11.5f, 10.5f) radius:6.5f startAngle:(CGFloat)(0.28 * M_PI) endAngle:(CGFloat)(1.38 * M_PI) clockwise:YES];
-        [p addQuadCurveToPoint:CGPointMake(15.6f, 15.5f) controlPoint:CGPointMake(10.0f, 12.2f)];
-        [p closePath];
-        [p stroke];
-    });
+    return PDFIcon(@"Theme", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M9.8 3.4C5 5.4 3.6 11.6 7.2 15.4C10.6 19 16.6 18.4 19 14.2C13.6 15.4 8.8 10.4 9.8 3.4Z" ]);
 }
 
 UIImage *PDFIconPlus(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 2.0f;
-        p.lineCapStyle = kCGLineCapRound;
-        [p moveToPoint:CGPointMake(11.0f, 4.5f)];
-        [p addLineToPoint:CGPointMake(11.0f, 17.5f)];
-        [p moveToPoint:CGPointMake(4.5f, 11.0f)];
-        [p addLineToPoint:CGPointMake(17.5f, 11.0f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Plus", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"stroke:2.6|M11 4.5L11 17.5M4.5 11L17.5 11" ]);
 }
 
 UIImage *PDFIconFolder(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(24.0f, 24.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.8f;
-        p.lineCapStyle = kCGLineCapRound;
-        p.lineJoinStyle = kCGLineJoinRound;
-        [p moveToPoint:CGPointMake(3.0f, 7.0f)];
-        [p addLineToPoint:CGPointMake(3.0f, 18.5f)];
-        [p addLineToPoint:CGPointMake(21.0f, 18.5f)];
-        [p addLineToPoint:CGPointMake(21.0f, 8.5f)];
-        [p addLineToPoint:CGPointMake(11.5f, 8.5f)];
-        [p addLineToPoint:CGPointMake(9.5f, 6.0f)];
-        [p addLineToPoint:CGPointMake(3.0f, 6.0f)];
-        [p closePath];
-        [p stroke];
-    });
+    return PDFIcon(@"Folder", CGSizeMake(24.0f, 24.0f), 1.0f, @[
+        @"fill|M2.5 7Q2.5 5.5 4 5.5L9 5.5Q9.8 5.5 10.3 6.1L11.8 8L20 8Q21.5 8 21.5 9.5L21.5 17.5Q21.5 19 20 19L4 19Q2.5 19 2.5 17.5Z" ]);
+}
+
+UIImage *PDFIconFolderLarge(void) {
+    return PDFIcon(@"FolderLarge", CGSizeMake(58.0f, 58.0f), 2.4f, @[
+        @"fill|M2.5 7Q2.5 5.5 4 5.5L9 5.5Q9.8 5.5 10.3 6.1L11.8 8L20 8Q21.5 8 21.5 9.5L21.5 17.5Q21.5 19 20 19L4 19Q2.5 19 2.5 17.5Z" ]);
 }
 
 UIImage *PDFIconSort(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        UIBezierPath *p = [UIBezierPath bezierPath];
-        p.lineWidth = 1.85f;
-        p.lineCapStyle = kCGLineCapRound;
-        [p moveToPoint:CGPointMake(4.0f, 6.5f)];
-        [p addLineToPoint:CGPointMake(18.0f, 6.5f)];
-        [p moveToPoint:CGPointMake(4.0f, 11.5f)];
-        [p addLineToPoint:CGPointMake(14.0f, 11.5f)];
-        [p moveToPoint:CGPointMake(4.0f, 16.5f)];
-        [p addLineToPoint:CGPointMake(10.0f, 16.5f)];
-        [p stroke];
-    });
+    return PDFIcon(@"Sort", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"stroke:2.4|M4 6.5L18 6.5M4 11.5L14 11.5M4 16.5L10 16.5" ]);
 }
 
 UIImage *PDFIconMore(void) {
-    return PDFRenderTemplateIcon(CGSizeMake(22.0f, 22.0f), ^(CGContextRef ctx) {
-        for (int i = 0; i < 3; i++) {
-            CGFloat cx = 5.5f + i * 5.5f;
-            UIBezierPath *dot = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - 1.5f, 9.5f, 3.0f, 3.0f)];
-            [dot fill];
-        }
-    });
+    return PDFIcon(@"More", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|O5 11 1.9",
+        @"fill|O11 11 1.9",
+        @"fill|O17 11 1.9" ]);
+}
+
+UIImage *PDFIconStar(void) {
+    return PDFIcon(@"Star", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M11.00 3.40L13.12 8.69L18.80 9.07L14.42 12.71L15.82 18.23L11.00 15.20L6.18 18.23L7.58 12.71L3.20 9.07L8.88 8.69Z" ]);
+}
+
+UIImage *PDFIconClock(void) {
+    return PDFIcon(@"Clock", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|O11 11 8.2",
+        @"clear:1.8|M11 6.4L11 11L14.4 13" ]);
+}
+
+UIImage *PDFIconBookmark(BOOL filled) {
+    if (filled) {
+        return PDFIcon(@"BookmarkOn", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"fill|M6 4L16 4L16 18.5L11 14.5L6 18.5Z",
+        @"stroke:1.9|M6 4L16 4L16 18.5L11 14.5L6 18.5Z" ]);
+    }
+    return PDFIcon(@"BookmarkOff", CGSizeMake(22.0f, 22.0f), 1.0f, @[
+        @"stroke:1.9|M6 4L16 4L16 18.5L11 14.5L6 18.5Z" ]);
 }

@@ -1,5 +1,29 @@
 #import "PDFTheme.h"
 
+NSString *const PDFAppThemeDidChangeNotification = @"PDFAppThemeDidChangeNotification";
+static NSString *const kPrefAppTheme = @"app.theme";
+
+void PDFLoadAppTheme(void) {
+    PDFSetCurrentAppTheme((PDFAppTheme)[[NSUserDefaults standardUserDefaults] integerForKey:kPrefAppTheme]);
+}
+
+void PDFApplyAppTheme(PDFAppTheme theme) {
+    PDFSetCurrentAppTheme(theme);
+    [[NSUserDefaults standardUserDefaults] setInteger:PDFCurrentAppTheme() forKey:kPrefAppTheme];
+    [[NSNotificationCenter defaultCenter] postNotificationName:PDFAppThemeDidChangeNotification object:nil];
+}
+
+BOOL PDFAppThemeIsDark(void) {
+    return PDFCurrentAppTheme() == PDFAppThemeMidnight;
+}
+
+void PDFStyleNavigationBar(UINavigationBar *bar) {
+    bar.barStyle = PDFAppThemeIsDark() ? UIBarStyleBlack : UIBarStyleDefault;
+    bar.barTintColor = PDFColor(PDFColorSurface);
+    bar.tintColor = PDFColor(PDFColorAccent);
+    bar.titleTextAttributes = @{ NSForegroundColorAttributeName: PDFColor(PDFColorTextPrimary) };
+}
+
 UIColor *PDFColor(PDFColorRole role) {
     PDFRGBA c = PDFColorToken(role);
     return [UIColor colorWithRed:c.r green:c.g blue:c.b alpha:c.a];

@@ -21,85 +21,147 @@ typedef NS_ENUM(NSInteger, LibrarySortOrder) {
 
 static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
-@interface PDFLibraryCell : UITableViewCell
+NSString *const PDFLibraryDidChangeNotification = @"PDFLibraryDidChangeNotification";
+
+static const CGFloat kCellCoverTop = 10.0f;
+
+@interface PDFLibraryCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *coverView;
 @property (nonatomic, strong) UILabel *titleLbl;
 @property (nonatomic, strong) UILabel *metaLbl;
 @property (nonatomic, strong) UILabel *badgeLbl;
+@property (nonatomic, strong) UIImageView *starView;
+@property (nonatomic, strong) UIView *checkView;
 @property (nonatomic, strong) PDFCancelToken *detailToken;
-+ (CGFloat)rowHeight;
+@property (nonatomic) BOOL folder;
+@property (nonatomic) BOOL selecting;
++ (CGFloat)heightForCoverHeight:(CGFloat)coverHeight;
 - (void)applyFonts;
+- (void)applyColors;
 @end
 
 @implementation PDFLibraryCell
 
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier];
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
     if (self) {
-        _coverView = [[UIImageView alloc] initWithFrame:CGRectMake(14.0f, 7.0f, 40.0f, 54.0f)];
+        _coverView = [[UIImageView alloc] initWithFrame:CGRectZero];
         _coverView.contentMode = UIViewContentModeScaleAspectFit;
         _coverView.clipsToBounds = YES;
         _coverView.layer.cornerRadius = 4.0f;
         [self.contentView addSubview:_coverView];
 
         _titleLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-        _titleLbl.textColor = PDFColor(PDFColorTextPrimary);
+        _titleLbl.textAlignment = NSTextAlignmentCenter;
+        _titleLbl.numberOfLines = 2;
+        _titleLbl.lineBreakMode = NSLineBreakByTruncatingMiddle;
         [self.contentView addSubview:_titleLbl];
 
         _metaLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-        _metaLbl.textColor = PDFColor(PDFColorTextSecondary);
+        _metaLbl.textAlignment = NSTextAlignmentCenter;
+        _metaLbl.lineBreakMode = NSLineBreakByTruncatingMiddle;
         [self.contentView addSubview:_metaLbl];
 
         _badgeLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-        _badgeLbl.textColor = PDFColor(PDFColorAccent);
-        _badgeLbl.backgroundColor = PDFColor(PDFColorAccentFill);
         _badgeLbl.textAlignment = NSTextAlignmentCenter;
         _badgeLbl.layer.cornerRadius = 6.0f;
         _badgeLbl.clipsToBounds = YES;
         _badgeLbl.hidden = YES;
         [self.contentView addSubview:_badgeLbl];
+
+        _starView = [[UIImageView alloc] initWithImage:PDFIconStar()];
+        _starView.contentMode = UIViewContentModeCenter;
+        _starView.layer.cornerRadius = 12.0f;
+        _starView.hidden = YES;
+        [self.contentView addSubview:_starView];
+
+        _checkView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 24.0f, 24.0f)];
+        _checkView.layer.cornerRadius = 12.0f;
+        _checkView.layer.borderWidth = 2.0f;
+        _checkView.hidden = YES;
+        [self.contentView addSubview:_checkView];
+
+        self.isAccessibilityElement = YES;
         [self applyFonts];
+        [self applyColors];
     }
     return self;
 }
 
 - (void)applyFonts {
-    _titleLbl.font = PDFFont(PDFTypeTitle);
-    _metaLbl.font = PDFFont(PDFTypeMeta);
+    _titleLbl.font = PDFFont(PDFTypeMeta);
+    _metaLbl.font = PDFFont(PDFTypeBadge);
     _badgeLbl.font = PDFFont(PDFTypeBadge);
+}
+
+- (void)applyColors {
+    _titleLbl.textColor = PDFColor(PDFColorTextPrimary);
+    _metaLbl.textColor = PDFColor(PDFColorTextSecondary);
+    _badgeLbl.textColor = PDFColor(PDFColorAccent);
+    _badgeLbl.backgroundColor = PDFColor(PDFColorSurface);
+    _starView.tintColor = PDFColor(PDFColorOnAccent);
+    _starView.backgroundColor = PDFColor(PDFColorAccent);
+    _coverView.tintColor = PDFColor(PDFColorAccent);
+    [self updateSelectionMark];
 }
 
 - (void)prepareForReuse {
     [super prepareForReuse];
     [self applyFonts];
+    [self applyColors];
 }
 
-+ (CGFloat)rowHeight {
-    CGFloat text = ceil(PDFFont(PDFTypeTitle).lineHeight) + PDFSpaceHalf + ceil(PDFFont(PDFTypeMeta).lineHeight);
-    return MAX(68.0f, text + PDFSpace3);
+- (void)setSelected:(BOOL)selected {
+    [super setSelected:selected];
+    [self updateSelectionMark];
+}
+
+- (void)setSelecting:(BOOL)selecting {
+    _selecting = selecting;
+    [self updateSelectionMark];
+}
+
+- (void)updateSelectionMark {
+    BOOL marked = _selecting && self.selected;
+    _checkView.hidden = !_selecting || _folder;
+    _checkView.backgroundColor = marked ? PDFColor(PDFColorAccent) : PDFColor(PDFColorSurface);
+    _checkView.layer.borderColor = (marked ? PDFColor(PDFColorOnAccent) : PDFColor(PDFColorTextSecondary)).CGColor;
+    self.contentView.backgroundColor = marked ? PDFColor(PDFColorAccentFill) : [UIColor clearColor];
+    self.contentView.layer.cornerRadius = PDFRadiusControl;
+    self.contentView.alpha = _selecting && _folder ? 0.4f : 1.0f;
+}
+
++ (CGFloat)heightForCoverHeight:(CGFloat)coverHeight {
+    CGFloat title = ceil(PDFFont(PDFTypeMeta).lineHeight) * 2.0f;
+    CGFloat meta = ceil(PDFFont(PDFTypeBadge).lineHeight);
+    return kCellCoverTop + coverHeight + PDFSpace1 + title + 2.0f + meta + PDFSpace1;
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize sz = self.contentView.bounds.size;
-    _coverView.frame = CGRectMake(PDFSpace2, floorf((float)((sz.height - 52.0f) * 0.5f)), 40.0f, 52.0f);
+    CGFloat titleH = ceil(_titleLbl.font.lineHeight) * 2.0f;
+    CGFloat metaH = ceil(_metaLbl.font.lineHeight);
+    CGFloat coverH = MAX(40.0f, sz.height - kCellCoverTop - PDFSpace1 - titleH - 2.0f - metaH - PDFSpace1);
+    // Portrait pages fill the height; the width keeps wide pages inside the cell.
+    CGFloat coverW = MIN(sz.width - PDFSpace2, _folder ? 96.0f : floorf((float)(coverH * 0.76f)));
+    _coverView.frame = CGRectMake(floorf((float)((sz.width - coverW) * 0.5f)), kCellCoverTop, coverW, coverH);
 
-    CGFloat rightEdge = sz.width - PDFSpace2;
+    CGFloat textW = sz.width - PDFSpace1;
+    CGSize fit = [_titleLbl sizeThatFits:CGSizeMake(textW, titleH)];
+    CGFloat usedTitleH = MIN(titleH, ceil(fit.height));
+    CGFloat textTop = CGRectGetMaxY(_coverView.frame) + PDFSpace1;
+    _titleLbl.frame = CGRectMake(PDFSpaceHalf, textTop, textW, usedTitleH);
+    _metaLbl.frame = CGRectMake(PDFSpaceHalf, textTop + usedTitleH + 2.0f, textW, metaH);
+
     if (!_badgeLbl.hidden) {
         [_badgeLbl sizeToFit];
-        CGFloat bw = _badgeLbl.bounds.size.width + PDFSpace2;
-        CGFloat bh = ceil(_badgeLbl.font.lineHeight) + PDFSpace1;
-        _badgeLbl.frame = CGRectMake(rightEdge - bw, floorf((float)((sz.height - bh) * 0.5f)), bw, bh);
-        rightEdge = _badgeLbl.frame.origin.x - PDFSpace1;
+        CGFloat bw = MIN(coverW - 8.0f, _badgeLbl.bounds.size.width + PDFSpace1 + PDFSpaceHalf);
+        CGFloat bh = ceil(_badgeLbl.font.lineHeight) + PDFSpaceHalf;
+        _badgeLbl.frame = CGRectMake(floorf((float)((sz.width - bw) * 0.5f)), CGRectGetMaxY(_coverView.frame) - bh - 6.0f, bw, bh);
     }
-
-    CGFloat textX = CGRectGetMaxX(_coverView.frame) + PDFSpace2 - PDFSpaceHalf;
-    CGFloat textW = MAX(80.0f, rightEdge - textX);
-    CGFloat titleH = ceil(_titleLbl.font.lineHeight);
-    CGFloat metaH = ceil(_metaLbl.font.lineHeight);
-    CGFloat top = floorf((float)((sz.height - titleH - PDFSpaceHalf - metaH) * 0.5f));
-    _titleLbl.frame = CGRectMake(textX, top, textW, titleH);
-    _metaLbl.frame = CGRectMake(textX, top + titleH + PDFSpaceHalf, textW, metaH);
+    _starView.frame = CGRectMake(CGRectGetMaxX(_coverView.frame) - 18.0f, kCellCoverTop - 6.0f, 24.0f, 24.0f);
+    _checkView.frame = CGRectMake(CGRectGetMinX(_coverView.frame) - 6.0f, kCellCoverTop - 6.0f, 24.0f, 24.0f);
 }
 
 @end
@@ -114,10 +176,8 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 - (instancetype)init {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        self.backgroundColor = PDFColor(PDFColorBackground);
         _messageLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         _messageLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-        _messageLabel.textColor = PDFColor(PDFColorTextSecondary);
         _messageLabel.textAlignment = NSTextAlignmentCenter;
         _messageLabel.numberOfLines = 0;
         [self addSubview:_messageLabel];
@@ -126,6 +186,12 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [self addSubview:_actionButton];
     }
     return self;
+}
+
+- (void)applyColors {
+    self.backgroundColor = PDFColor(PDFColorBackground);
+    _messageLabel.textColor = PDFColor(PDFColorTextSecondary);
+    _actionButton.tintColor = PDFColor(PDFColorAccent);
 }
 
 - (CGSize)sizeThatFits:(CGSize)size {
@@ -144,16 +210,18 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 @end
 
-@interface LibraryViewController () <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
+@interface LibraryViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchBarDelegate>
 @end
 
 @implementation LibraryViewController {
-    UITableView *_tableView;
+    UICollectionView *_collectionView;
+    UICollectionViewFlowLayout *_gridLayout;
     UISearchBar *_searchBar;
     UIRefreshControl *_refreshControl;
     PDFLibraryStatusView *_statusView;
     PDFLibraryState _libraryState;
     UIBarButtonItem *_addButton;
+    UIBarButtonItem *_favoritesButton;
     UIBarButtonItem *_continueReadingButton;
     UIBarButtonItem *_recentButton;
     UIBarButtonItem *_selectButton;
@@ -172,7 +240,6 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     LibrarySortOrder _sortOrder;
     NSString *_searchQuery;
     NSSet<NSString *> *_favoritePaths;
-    BOOL _showingFavorites;
 
     NSCache *_coverCache;
     NSMutableDictionary<NSString *, NSNumber *> *_pageCountCache;
@@ -197,7 +264,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         _reportedInboxFailures = [NSMutableSet set];
         _coverCache = [[NSCache alloc] init];
         _coverCache.countLimit = 64;
-        _coverCache.totalCostLimit = 4 * 1024 * 1024;
+        _coverCache.totalCostLimit = 12 * 1024 * 1024;
         _pageCountCache = [NSMutableDictionary dictionary];
         _scanQueue = [[NSOperationQueue alloc] init];
         _scanQueue.maxConcurrentOperationCount = 1;
@@ -219,8 +286,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = PDFColor(PDFColorBackground);
-
+    self.automaticallyAdjustsScrollViewInsets = NO;
     self.title = [self browseTitle];
     if ([self isRootLibrary]) {
         UIBarButtonItem *favoritesButton = [[UIBarButtonItem alloc] initWithTitle:@"Favorites"
@@ -236,8 +302,9 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                                                         target:self
                                                         action:@selector(recentTapped:)];
         _recentButton.accessibilityLabel = @"Recent files";
+        _favoritesButton = favoritesButton;
         _browseLeftItems = @[ favoritesButton, _continueReadingButton, _recentButton ];
-        self.navigationItem.leftBarButtonItems = _browseLeftItems;
+        self.navigationItem.leftBarButtonItems = [self browseLeftItems];
     }
 
     _addButton = [[UIBarButtonItem alloc] initWithImage:PDFIconPlus()
@@ -279,30 +346,35 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _favoriteSelectedButton.accessibilityLabel = @"Add selected PDFs to Favorites";
     _unfavoriteSelectedButton.accessibilityLabel = @"Remove selected PDFs from Favorites";
 
-    _tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
-    _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _tableView.dataSource = self;
-    _tableView.delegate = self;
-    _tableView.rowHeight = [PDFLibraryCell rowHeight];
-    _tableView.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
-    [_tableView registerClass:[PDFLibraryCell class] forCellReuseIdentifier:@"LibCell"];
-    [self.view addSubview:_tableView];
-
     _searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.view.bounds.size.width, 44.0f)];
     _searchBar.placeholder = [self isRootLibrary] ? @"Search all PDFs & folders…" : @"Search in this folder…";
     _searchBar.searchBarStyle = UISearchBarStyleMinimal;
     _searchBar.delegate = self;
-    _tableView.tableHeaderView = _searchBar;
+    [self.view addSubview:_searchBar];
+
+    _gridLayout = [[UICollectionViewFlowLayout alloc] init];
+    _gridLayout.minimumInteritemSpacing = 0.0f;
+    _gridLayout.minimumLineSpacing = PDFSpace1;
+    _gridLayout.sectionInset = UIEdgeInsetsMake(PDFSpace1, PDFSpace2, PDFSpace3, PDFSpace2);
+    _collectionView = [[UICollectionView alloc] initWithFrame:self.view.bounds collectionViewLayout:_gridLayout];
+    _collectionView.dataSource = self;
+    _collectionView.delegate = self;
+    _collectionView.alwaysBounceVertical = YES;
+    _collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    [_collectionView registerClass:[PDFLibraryCell class] forCellWithReuseIdentifier:@"LibCell"];
+    [self.view addSubview:_collectionView];
 
     _refreshControl = [[UIRefreshControl alloc] init];
     [_refreshControl addTarget:self action:@selector(pullToRefreshTriggered) forControlEvents:UIControlEventValueChanged];
-    [_tableView addSubview:_refreshControl];
+    [_collectionView addSubview:_refreshControl];
 
     UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleRowLongPress:)];
-    [_tableView addGestureRecognizer:lp];
+    [_collectionView addGestureRecognizer:lp];
 
     _statusView = [[PDFLibraryStatusView alloc] init];
     [_statusView.actionButton addTarget:self action:@selector(libraryStatusActionTapped) forControlEvents:UIControlEventTouchUpInside];
+    _statusView.hidden = YES;
+    [self.view addSubview:_statusView];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(appDidBecomeActive)
@@ -312,15 +384,72 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                                              selector:@selector(contentSizeCategoryDidChange)
                                                  name:UIContentSizeCategoryDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(applyTheme)
+                                                 name:PDFAppThemeDidChangeNotification
+                                               object:nil];
+    [self applyTheme];
+}
+
+- (void)applyTheme {
+    BOOL dark = PDFAppThemeIsDark();
+    self.view.backgroundColor = PDFColor(PDFColorBackground);
+    _collectionView.backgroundColor = PDFColor(PDFColorBackground);
+    _collectionView.indicatorStyle = dark ? UIScrollViewIndicatorStyleWhite : UIScrollViewIndicatorStyleDefault;
+    _refreshControl.tintColor = PDFColor(PDFColorTextSecondary);
+    _searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
+    _searchBar.keyboardAppearance = dark ? UIKeyboardAppearanceDark : UIKeyboardAppearanceDefault;
+    _searchBar.tintColor = PDFColor(PDFColorAccent);
+    [_statusView applyColors];
+    [_collectionView reloadData];
+    [self restoreSelection];
 }
 
 - (void)contentSizeCategoryDidChange {
-    _tableView.rowHeight = [PDFLibraryCell rowHeight];
-    for (PDFLibraryCell *cell in _tableView.visibleCells) {
-        [cell applyFonts];
-        [cell setNeedsLayout];
+    [_gridLayout invalidateLayout];
+    [_collectionView reloadData];
+    [self restoreSelection];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self layoutLibrary];
+}
+
+// Search stays pinned above the grid; the status message sits between them when there is one.
+- (void)layoutLibrary {
+    CGSize size = self.view.bounds.size;
+    CGFloat top = self.topLayoutGuide.length;
+    _searchBar.frame = CGRectMake(PDFSpace1, top, size.width - PDFSpace1 * 2.0f, 44.0f);
+    CGFloat y = CGRectGetMaxY(_searchBar.frame);
+    BOOL showStatus = _libraryState != PDFLibraryStateContent;
+    _statusView.hidden = !showStatus;
+    if (showStatus) {
+        CGFloat h = [_statusView sizeThatFits:CGSizeMake(size.width, CGFLOAT_MAX)].height;
+        _statusView.frame = CGRectMake(0.0f, y, size.width, h);
+        y += h;
     }
-    [_tableView reloadData];
+    CGRect grid = CGRectMake(0.0f, y, size.width, MAX(0.0f, size.height - y));
+    if (!CGRectEqualToRect(grid, _collectionView.frame)) {
+        _collectionView.frame = grid;
+        [_gridLayout invalidateLayout];
+    }
+}
+
+- (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)layout
+  sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
+    PDFGridMetrics grid = PDFGridMetricsForWidth(collectionView.bounds.size.width);
+    return CGSizeMake(grid.cellWidth, [PDFLibraryCell heightForCoverHeight:grid.coverHeight]);
+}
+
+- (NSArray<UIBarButtonItem *> *)browseLeftItems {
+    return _sidebarProvidesNavigation ? nil : _browseLeftItems;
+}
+
+- (void)setSidebarProvidesNavigation:(BOOL)provides {
+    if (_sidebarProvidesNavigation == provides) return;
+    _sidebarProvidesNavigation = provides;
+    if (!_selecting && self.isViewLoaded) self.navigationItem.leftBarButtonItems = [self browseLeftItems];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -338,7 +467,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _visible = NO;
     [_scan cancel];
     _scan = nil;
-    for (PDFLibraryCell *cell in _tableView.visibleCells) [cell.detailToken cancel];
+    for (PDFLibraryCell *cell in _collectionView.visibleCells) [cell.detailToken cancel];
     [_refreshControl endRefreshing];
 }
 
@@ -440,6 +569,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
                 owner->_favoritePaths = favorites;
                 [owner applyFilter];
                 [owner->_refreshControl endRefreshing];
+                [[NSNotificationCenter defaultCenter] postNotificationName:PDFLibraryDidChangeNotification object:owner];
             });
         }
     }];
@@ -462,7 +592,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
     _libraryState = PDFLibraryStateForResults(_scan != nil, _scanStatus, _scanScope, q.length > 0, _filteredItems.count);
     [self updateLibraryStatus];
-    [_tableView reloadData];
+    [_collectionView reloadData];
     [self restoreSelection];
 }
 
@@ -493,7 +623,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             action = @"Clear Search";
             break;
         case PDFLibraryStateNoFavorites:
-            message = @"No favorites yet. In the library, swipe left on a PDF or notebook and tap Favorite.";
+            message = @"No favorites yet. In the library, touch and hold a PDF or notebook and choose Add to Favorites.";
             break;
         case PDFLibraryStateEmpty:
             message = [self isRootLibrary] ? @"Your library is empty. Create a notebook or learn how to import a PDF."
@@ -505,6 +635,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [_statusView.actionButton setTitle:action forState:UIControlStateNormal];
     _statusView.actionButton.hidden = action == nil;
     [_statusView setNeedsLayout];
+    if (self.isViewLoaded) [self layoutLibrary];
 }
 
 - (void)libraryStatusActionTapped {
@@ -529,8 +660,14 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 #pragma mark - Search & Sort
 
 - (void)toggleFavoritesView:(UIBarButtonItem *)sender {
-    _showingFavorites = !_showingFavorites;
-    sender.title = _showingFavorites ? @"All Items" : @"Favorites";
+    [self setShowingFavorites:!_showingFavorites];
+}
+
+- (void)setShowingFavorites:(BOOL)showingFavorites {
+    if (_showingFavorites == showingFavorites || ![self isRootLibrary]) return;
+    [self setSelecting:NO];
+    _showingFavorites = showingFavorites;
+    _favoritesButton.title = _showingFavorites ? @"All Items" : @"Favorites";
     self.title = [self browseTitle];
     _searchBar.placeholder = _showingFavorites ? @"Search favorites…" : @"Search all PDFs & folders…";
     [self reloadFiles];
@@ -617,6 +754,10 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             [app.updater checkFrom:weakSelf sender:sender];
         }]];
     }
+    NSString *themeTitle = PDFAppThemeIsDark() ? @"Use Paper Theme" : @"Use Midnight Theme";
+    [ac addAction:[UIAlertAction actionWithTitle:themeTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        PDFApplyAppTheme(PDFAppThemeIsDark() ? PDFAppThemePaper : PDFAppThemeMidnight);
+    }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
 
     ac.popoverPresentationController.barButtonItem = sender;
@@ -804,51 +945,55 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     return [NSString stringWithFormat:@"%.1f MB", (double)bytes / (1024.0 * 1024.0)];
 }
 
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
     return (NSInteger)_filteredItems.count;
-}
-
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if (_libraryState == PDFLibraryStateContent) return CGFLOAT_MIN;
-    return [_statusView sizeThatFits:CGSizeMake(tableView.bounds.size.width, CGFLOAT_MAX)].height;
-}
-
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
-    return _libraryState == PDFLibraryStateContent ? nil : _statusView;
 }
 
 - (void)updateDetailLabels:(PDFLibraryCell *)cell item:(PDFLibraryItem *)item {
     cell.badgeLbl.hidden = !item.hasAnnotations;
     cell.badgeLbl.text = item.hasAnnotations ? @"Annotated" : nil;
+    NSString *meta;
     if (item.isDirectory) {
-        cell.metaLbl.text = item.detailsLoaded ? [NSString stringWithFormat:@"%lu item%@", (unsigned long)item.childCount,
-                                                  item.childCount == 1 ? @"" : @"s"] : @"Folder";
+        meta = item.detailsLoaded ? [NSString stringWithFormat:@"%lu item%@", (unsigned long)item.childCount,
+                                     item.childCount == 1 ? @"" : @"s"] : @"Folder";
     } else {
         NSMutableArray *parts = [NSMutableArray array];
+        // Search and Favorites list PDFs from every folder, so say where each one lives.
         if (item.relativeFolder.length) [parts addObject:item.relativeFolder];
         NSNumber *count = _pageCountCache[item.fullPath];
         if (count.integerValue > 0) [parts addObject:[NSString stringWithFormat:@"%@ p.", count]];
-        [parts addObject:[[self class] formatFileSize:item.fileSize]];
-        if (item.lastPage > 0) [parts addObject:[NSString stringWithFormat:@"At p. %ld", (long)item.lastPage + 1]];
-        cell.metaLbl.text = [parts componentsJoinedByString:@" · "];
+        if (item.lastPage > 0) {
+            [parts addObject:[NSString stringWithFormat:@"At p. %ld", (long)item.lastPage + 1]];
+        } else {
+            [parts addObject:[[self class] formatFileSize:item.fileSize]];
+        }
+        meta = [parts componentsJoinedByString:@" · "];
     }
+    cell.metaLbl.text = meta;
+    BOOL favorite = !item.isDirectory && [_favoritePaths containsObject:item.fullPath];
+    cell.accessibilityLabel = item.name;
+    cell.accessibilityValue = [NSString stringWithFormat:@"%@%@%@", favorite ? @"Favorite, " : @"",
+                               item.hasAnnotations ? @"Annotated, " : @"", meta];
     [cell setNeedsLayout];
 }
 
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    PDFLibraryCell *cell = [tableView dequeueReusableCellWithIdentifier:@"LibCell" forIndexPath:indexPath];
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    PDFLibraryCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"LibCell" forIndexPath:indexPath];
     [cell.detailToken cancel];
-    PDFLibraryItem *item = _filteredItems[(NSUInteger)indexPath.row];
+    PDFLibraryItem *item = _filteredItems[(NSUInteger)indexPath.item];
     NSString *path = item.fullPath;
     BOOL folder = item.isDirectory;
-    cell.titleLbl.text = !folder && [_favoritePaths containsObject:path]
-        ? [@"★ " stringByAppendingString:item.name] : item.name;
-    cell.accessoryType = folder ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
-    cell.coverView.backgroundColor = folder ? [UIColor clearColor] : [UIColor whiteColor];
+    cell.folder = folder;
+    cell.selecting = _selecting;
+    cell.titleLbl.text = item.name;
+    cell.starView.hidden = folder || ![_favoritePaths containsObject:path];
+    cell.coverView.contentMode = folder ? UIViewContentModeCenter : UIViewContentModeScaleAspectFit;
+    cell.coverView.backgroundColor = folder ? PDFColor(PDFColorAccentFill) : [UIColor whiteColor];
+    cell.coverView.layer.cornerRadius = folder ? PDFRadiusPanel : 4.0f;
     cell.coverView.layer.borderWidth = folder ? 0.0f : 0.8f;
     cell.coverView.layer.borderColor = PDFColor(PDFColorSeparator).CGColor;
-    cell.coverView.tintColor = folder ? PDFColor(PDFColorAccent) : nil;
-    cell.coverView.image = folder ? PDFIconFolder() : [_coverCache objectForKey:path];
+    cell.coverView.image = folder ? PDFIconFolderLarge() : [_coverCache objectForKey:path];
+    cell.accessibilityTraits = UIAccessibilityTraitButton;
     [self updateDetailLabels:cell item:item];
 
     BOOL needDetails = !item.detailsLoaded;
@@ -856,7 +1001,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     if (!_visible || (!needDetails && !needCover)) return cell;
     PDFCancelToken *token = [[PDFCancelToken alloc] init];
     cell.detailToken = token;
-    CGFloat side = 60.0f * [UIScreen mainScreen].scale;
+    CGFloat side = PDFGridMetricsForWidth(collectionView.bounds.size.width).coverHeight * [UIScreen mainScreen].scale;
     __weak PDFLibraryCell *weakCell = cell;
     __weak typeof(self) weakSelf = self;
     dispatch_async([PDFDoc utilityQueue], ^{
@@ -902,34 +1047,37 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     return cell;
 }
 
-- (void)tableView:(UITableView *)tableView didEndDisplayingCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+- (void)collectionView:(UICollectionView *)collectionView didEndDisplayingCell:(UICollectionViewCell *)cell
+    forItemAtIndexPath:(NSIndexPath *)indexPath {
     [((PDFLibraryCell *)cell).detailToken cancel];
 }
 
-#pragma mark - Row Selection, Swipe Actions & Context Menu
+#pragma mark - Selection & Context Menu
 
-- (NSIndexPath *)tableView:(UITableView *)tableView willSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    return _selecting && _filteredItems[(NSUInteger)indexPath.row].isDirectory ? nil : indexPath;
+- (BOOL)collectionView:(UICollectionView *)collectionView shouldSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    // Only PDFs can be starred, so folders cannot be picked while selecting.
+    return !(_selecting && _filteredItems[(NSUInteger)indexPath.item].isDirectory);
 }
 
-- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath {
+- (void)collectionView:(UICollectionView *)collectionView didDeselectItemAtIndexPath:(NSIndexPath *)indexPath {
     if (!_selecting) return;
-    [_selectedPaths removeObject:_filteredItems[(NSUInteger)indexPath.row].fullPath];
+    [_selectedPaths removeObject:_filteredItems[(NSUInteger)indexPath.item].fullPath];
     [self updateSelectionChrome];
 }
 
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
     if (_selecting) {
-        [_selectedPaths addObject:_filteredItems[(NSUInteger)indexPath.row].fullPath];
+        [_selectedPaths addObject:_filteredItems[(NSUInteger)indexPath.item].fullPath];
         [self updateSelectionChrome];
         return;
     }
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    [collectionView deselectItemAtIndexPath:indexPath animated:YES];
     [_searchBar resignFirstResponder];
 
-    PDFLibraryItem *item = _filteredItems[(NSUInteger)indexPath.row];
+    PDFLibraryItem *item = _filteredItems[(NSUInteger)indexPath.item];
     if (item.isDirectory) {
         LibraryViewController *sub = [[LibraryViewController alloc] initWithDirectory:item.fullPath];
+        sub.sidebarProvidesNavigation = _sidebarProvidesNavigation;
         [self.navigationController pushViewController:sub animated:YES];
     } else {
         [self openFileAtPath:item.fullPath];
@@ -953,6 +1101,14 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 #pragma mark - Recent Files
 
 - (void)recentTapped:(UIBarButtonItem *)sender {
+    [self showRecentFromBarItem:sender view:nil rect:CGRectZero];
+}
+
+- (void)showRecentFromView:(UIView *)view rect:(CGRect)rect {
+    [self showRecentFromBarItem:nil view:view rect:rect];
+}
+
+- (void)showRecentFromBarItem:(UIBarButtonItem *)sender view:(UIView *)view rect:(CGRect)rect {
     NSString *docs = [AnnotationStore documentsDirectory];
     NSArray<NSString *> *paths = PDFLibraryRecentPaths(docs, [NSUserDefaults standardUserDefaults]);
     if (!PDFLibraryHasStoredRecents(docs, [NSUserDefaults standardUserDefaults])) {
@@ -976,7 +1132,12 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         [weakSelf updateContinueReadingButton];
     }]];
     [ac addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    ac.popoverPresentationController.barButtonItem = sender;
+    if (sender) {
+        ac.popoverPresentationController.barButtonItem = sender;
+    } else {
+        ac.popoverPresentationController.sourceView = view;
+        ac.popoverPresentationController.sourceRect = rect;
+    }
     [self presentViewController:ac animated:YES completion:nil];
 }
 
@@ -1022,7 +1183,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     UIActivityViewController *share = [[UIActivityViewController alloc]
         initWithActivityItems:@[ [NSURL fileURLWithPath:item.fullPath] ] applicationActivities:nil];
     UIPopoverPresentationController *pop = share.popoverPresentationController;
-    pop.sourceView = _tableView;
+    pop.sourceView = _collectionView;
     pop.sourceRect = sourceRect;
     [self presentViewController:share animated:YES completion:nil];
 }
@@ -1046,12 +1207,12 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     if (_selecting == selecting) return;
     [_searchBar resignFirstResponder];
     [_selectedPaths removeAllObjects];
-    // Close any open swipe actions before the table changes editing style.
-    [_tableView setEditing:NO animated:NO];
     _selecting = selecting;
-    // Left on only while selecting: it would otherwise disable the row swipe actions.
-    _tableView.allowsMultipleSelectionDuringEditing = selecting;
-    [_tableView setEditing:selecting animated:YES];
+    _collectionView.allowsMultipleSelection = selecting;
+    for (NSIndexPath *ip in [_collectionView indexPathsForSelectedItems]) {
+        [_collectionView deselectItemAtIndexPath:ip animated:NO];
+    }
+    for (PDFLibraryCell *cell in _collectionView.visibleCells) cell.selecting = selecting;
     if (selecting) {
         UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
                                                                               target:self
@@ -1059,7 +1220,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
         self.navigationItem.leftBarButtonItems = @[ done, _selectAllButton ];
         self.navigationItem.rightBarButtonItems = @[ _favoriteSelectedButton, _unfavoriteSelectedButton ];
     } else {
-        self.navigationItem.leftBarButtonItems = _browseLeftItems;
+        self.navigationItem.leftBarButtonItems = [self browseLeftItems];
         self.navigationItem.rightBarButtonItems = _browseRightItems;
     }
     [self updateSelectionChrome];
@@ -1091,7 +1252,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     _selectAllButton.title = selectable > 0 && selected == selectable ? @"Deselect All" : @"Select All";
 }
 
-// A reload drops the table's selection; rows that are no longer listed leave the selection.
+// A reload drops the grid's selection; rows that are no longer listed leave the selection.
 - (void)restoreSelection {
     if (_selecting) {
         NSMutableSet *listed = [NSMutableSet set];
@@ -1099,9 +1260,9 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
             PDFLibraryItem *item = _filteredItems[row];
             if (item.isDirectory || ![_selectedPaths containsObject:item.fullPath]) continue;
             [listed addObject:item.fullPath];
-            [_tableView selectRowAtIndexPath:[NSIndexPath indexPathForRow:(NSInteger)row inSection:0]
-                                    animated:NO
-                              scrollPosition:UITableViewScrollPositionNone];
+            [_collectionView selectItemAtIndexPath:[NSIndexPath indexPathForItem:(NSInteger)row inSection:0]
+                                          animated:NO
+                                    scrollPosition:UICollectionViewScrollPositionNone];
         }
         [_selectedPaths setSet:listed];
     }
@@ -1114,12 +1275,12 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     for (NSUInteger row = 0; row < _filteredItems.count; row++) {
         PDFLibraryItem *item = _filteredItems[row];
         if (item.isDirectory) continue;
-        NSIndexPath *ip = [NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
+        NSIndexPath *ip = [NSIndexPath indexPathForItem:(NSInteger)row inSection:0];
         if (all) {
             [_selectedPaths addObject:item.fullPath];
-            [_tableView selectRowAtIndexPath:ip animated:NO scrollPosition:UITableViewScrollPositionNone];
+            [_collectionView selectItemAtIndexPath:ip animated:NO scrollPosition:UICollectionViewScrollPositionNone];
         } else {
-            [_tableView deselectRowAtIndexPath:ip animated:NO];
+            [_collectionView deselectItemAtIndexPath:ip animated:NO];
         }
     }
     [self updateSelectionChrome];
@@ -1163,11 +1324,6 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     [self updateContinueReadingButton];
 }
 
-- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
-    // Only PDFs can be starred, so folders get no selection circle.
-    return !_selecting || !_filteredItems[(NSUInteger)indexPath.row].isDirectory;
-}
-
 - (void)toggleFavoriteItem:(PDFLibraryItem *)item {
     NSString *docs = [AnnotationStore documentsDirectory];
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
@@ -1178,53 +1334,14 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
     if (_scan) [self reloadFiles];
 }
 
-- (NSArray<UITableViewRowAction *> *)tableView:(UITableView *)tableView editActionsForRowAtIndexPath:(NSIndexPath *)indexPath {
-    PDFLibraryItem *item = _filteredItems[(NSUInteger)indexPath.row];
-    __weak typeof(self) weakSelf = self;
-
-    UITableViewRowAction *del = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive
-                                                                   title:@"Delete"
-                                                                 handler:^(UITableViewRowAction *action, NSIndexPath *ip) {
-        [weakSelf confirmDeleteItem:item];
-    }];
-
-    UITableViewRowAction *ren = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal
-                                                                   title:@"Rename"
-                                                                 handler:^(UITableViewRowAction *action, NSIndexPath *ip) {
-        [tableView setEditing:NO animated:YES];
-        [weakSelf promptRenameItem:item];
-    }];
-    ren.backgroundColor = PDFColor(PDFColorAccent);
-
-    if (!item.isDirectory) {
-        UITableViewRowAction *mov = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal
-                                                                       title:@"Move"
-                                                                     handler:^(UITableViewRowAction *action, NSIndexPath *ip) {
-            [tableView setEditing:NO animated:YES];
-            [weakSelf promptMoveItem:item sourceRect:[tableView rectForRowAtIndexPath:ip]];
-        }];
-        mov.backgroundColor = [UIColor colorWithRed:0.52f green:0.54f blue:0.60f alpha:1.0f];
-        NSString *title = [_favoritePaths containsObject:item.fullPath] ? @"Unfavorite" : @"Favorite";
-        UITableViewRowAction *fav = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal
-                                                                       title:title
-                                                                     handler:^(UITableViewRowAction *action, NSIndexPath *ip) {
-            [tableView setEditing:NO animated:NO];
-            [weakSelf toggleFavoriteItem:item];
-        }];
-        fav.backgroundColor = [UIColor colorWithRed:0.63f green:0.40f blue:0.05f alpha:1.0f];
-        return @[ del, mov, ren, fav ];
-    }
-    return @[ del, ren ];
-}
-
 - (void)handleRowLongPress:(UILongPressGestureRecognizer *)gr {
     if (gr.state != UIGestureRecognizerStateBegan || _selecting) return;
-    CGPoint pt = [gr locationInView:_tableView];
-    NSIndexPath *ip = [_tableView indexPathForRowAtPoint:pt];
-    if (!ip) return;
+    CGPoint pt = [gr locationInView:_collectionView];
+    NSIndexPath *ip = [_collectionView indexPathForItemAtPoint:pt];
+    if (!ip || (NSUInteger)ip.item >= _filteredItems.count) return;
 
-    PDFLibraryItem *item = _filteredItems[(NSUInteger)ip.row];
-    CGRect rowRect = [_tableView rectForRowAtIndexPath:ip];
+    PDFLibraryItem *item = _filteredItems[(NSUInteger)ip.item];
+    CGRect rowRect = [_collectionView layoutAttributesForItemAtIndexPath:ip].frame;
 
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:item.name
                                                                 message:nil
@@ -1255,7 +1372,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
     UIPopoverPresentationController *pop = ac.popoverPresentationController;
     if (pop) {
-        pop.sourceView = _tableView;
+        pop.sourceView = _collectionView;
         pop.sourceRect = rowRect;
     }
     [self presentViewController:ac animated:YES completion:nil];
@@ -1408,7 +1525,7 @@ static NSString *const kPrefLibrarySortKey = @"library.sortOrder";
 
     UIPopoverPresentationController *pop = ac.popoverPresentationController;
     if (pop) {
-        pop.sourceView = _tableView;
+        pop.sourceView = _collectionView;
         pop.sourceRect = sourceRect;
     }
     [self presentViewController:ac animated:YES completion:nil];

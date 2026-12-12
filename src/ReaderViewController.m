@@ -10,7 +10,9 @@
 #import "PDFTheme.h"
 #import <math.h>
 
-static const CGFloat kDockTop = 24.0f;
+static const CGFloat kRailLeft = 10.0f;
+static const CGFloat kRailEdge = 28.0f;
+static const CGFloat kChromeTop = 28.0f;
 static const NSInteger kDockCaptionTag = 7001;
 static const CGFloat kSearchResultRowHeight = 56.0f;
 
@@ -211,7 +213,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
-    return UIStatusBarStyleLightContent;
+    // Sepia and Night darken the backdrop in either app theme.
+    return PDFAppThemeIsDark() || _theme != PDFReadingThemePaper ? UIStatusBarStyleLightContent : UIStatusBarStyleDefault;
 }
 
 - (BOOL)prefersStatusBarHidden {
@@ -471,8 +474,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     } else if (_theme == PDFReadingThemeNight) {
         self.view.backgroundColor = [UIColor colorWithRed:0.06f green:0.06f blue:0.08f alpha:1.0f];
     } else {
-        self.view.backgroundColor = [UIColor colorWithWhite:0.16f alpha:1.0f];
+        self.view.backgroundColor = PDFColor(PDFColorCanvas);
     }
+    [self setNeedsStatusBarAppearanceUpdate];
 }
 
 #pragma mark - Password Unlock & Preparation
@@ -607,18 +611,18 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 - (UIButton *)makeDockButton:(UIImage *)icon caption:(NSString *)caption label:(NSString *)label
                         hint:(NSString *)hint action:(SEL)action {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.frame = CGRectMake(0, 0, PDFMinTouchTarget, 50.0f);
+    b.frame = CGRectMake(0, 0, 50.0f, PDFMinTouchTarget);
     if (icon) [b setImage:icon forState:UIControlStateNormal];
-    // The icon sits in the top of the button; the caption takes the bottom 14 pt.
-    b.imageEdgeInsets = UIEdgeInsetsMake(2.0f, 0.0f, 14.0f, 0.0f);
+    // The icon sits in the top of the button; the caption takes the bottom 13 pt.
+    b.imageEdgeInsets = UIEdgeInsetsMake(0.0f, 0.0f, 13.0f, 0.0f);
     b.tintColor = PDFColor(PDFColorChromeContent);
     b.layer.cornerRadius = PDFRadiusControl;
     b.accessibilityLabel = label;
     b.accessibilityHint = hint;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 
-    UILabel *text = [[UILabel alloc] initWithFrame:CGRectMake(1.0f, 34.0f, b.bounds.size.width - 2.0f, 13.0f)];
-    text.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UILabel *text = [[UILabel alloc] initWithFrame:CGRectMake(1.0f, b.bounds.size.height - 14.0f, b.bounds.size.width - 2.0f, 13.0f)];
+    text.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
     text.tag = kDockCaptionTag;
     text.text = caption;
     text.font = PDFFont(PDFTypeDockCaption);
@@ -637,13 +641,13 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 }
 
 - (UIView *)makeDockSeparator {
-    UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1.0f, 28.0f)];
+    UIView *sep = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 28.0f, 1.0f)];
     sep.backgroundColor = PDFColor(PDFColorChromeBorder);
     return sep;
 }
 
 - (void)setupLoadingOverlay {
-    // Positioned below top dock area so Back button in dock is ALWAYS tappable!
+    // Added below the tool rail so its Library button stays tappable while loading.
     _loadingOverlay = [[UIView alloc] initWithFrame:self.view.bounds];
     _loadingOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _loadingOverlay.backgroundColor = PDFColor(PDFColorChromeScrim);
@@ -677,16 +681,15 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 }
 
 - (void)setupDockAndHUD {
-    _dockContainer = [[UIView alloc] initWithFrame:CGRectMake(12.0f, kDockTop, 640.0f, 56.0f)];
+    _dockContainer = [[UIView alloc] initWithFrame:CGRectMake(kRailLeft, kRailEdge, 56.0f, 640.0f)];
     _dockContainer.backgroundColor = PDFColor(PDFColorChromeSurface);
     _dockContainer.layer.cornerRadius = PDFRadiusPanel;
     _dockContainer.layer.borderWidth = 0.5f;
     _dockContainer.layer.borderColor = PDFColor(PDFColorChromeBorder).CGColor;
     _dockContainer.layer.shadowColor = [UIColor blackColor].CGColor;
-    _dockContainer.layer.shadowOpacity = 0.35f;
+    _dockContainer.layer.shadowOpacity = PDFAppThemeIsDark() ? 0.35f : 0.16f;
     _dockContainer.layer.shadowOffset = CGSizeMake(0.0f, 4.0f);
     _dockContainer.layer.shadowRadius = 10.0f;
-    // Added AFTER `_loadingOverlay` so Back button is NEVER blocked!
     [self.view addSubview:_dockContainer];
 
     _dockScroll = [[UIScrollView alloc] initWithFrame:_dockContainer.bounds];
@@ -709,12 +712,12 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
                                    hint:@"Tap the page to place a note." action:@selector(noteToolTapped)];
 
     _colorBtn    = [self makeDockButton:nil caption:@"Style" label:@"Ink color and width" hint:nil action:@selector(colorButtonTapped)];
-    _colorInnerDisc = [[UIView alloc] initWithFrame:CGRectMake(10.0f, 7.0f, 24.0f, 24.0f)];
+    _colorInnerDisc = [[UIView alloc] initWithFrame:CGRectMake(14.0f, 5.0f, 22.0f, 22.0f)];
     _colorInnerDisc.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
     _colorInnerDisc.userInteractionEnabled = NO;
-    _colorInnerDisc.layer.cornerRadius = 12.0f;
+    _colorInnerDisc.layer.cornerRadius = 11.0f;
     _colorInnerDisc.layer.borderWidth = 2.0f;
-    _colorInnerDisc.layer.borderColor = [UIColor whiteColor].CGColor;
+    _colorInnerDisc.layer.borderColor = PDFColor(PDFColorChromeContent).CGColor;
     [_colorBtn addSubview:_colorInnerDisc];
 
     _undoBtn     = [self makeDockButton:PDFIconUndo() caption:@"Undo" label:@"Undo" hint:nil action:@selector(undoTapped)];
@@ -737,9 +740,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         _bookmarkBtn, _searchBtn, _optionsBtn, _shareBtn
     ];
     for (UIView *v in _dockItems) [_dockScroll addSubview:v];
-    [self layoutDockItemsForWidth:_dockContainer.bounds.size.width];
+    [self layoutRailItemsForHeight:_dockContainer.bounds.size.height];
 
-    // Case-friendly left edge pull tab when dock is hidden
+    // Case-friendly left edge pull tab when the rail is hidden
     _edgeTab = [UIButton buttonWithType:UIButtonTypeCustom];
     _edgeTab.frame = CGRectMake(0.0f, 120.0f, 44.0f, 72.0f);
     _edgeTab.backgroundColor = PDFColor(PDFColorChromeScrim);
@@ -788,7 +791,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _stylePanel.layer.borderWidth = 0.5f;
     _stylePanel.layer.borderColor = PDFColor(PDFColorChromeBorder).CGColor;
     _stylePanel.layer.shadowColor = [UIColor blackColor].CGColor;
-    _stylePanel.layer.shadowOpacity = 0.40f;
+    _stylePanel.layer.shadowOpacity = PDFAppThemeIsDark() ? 0.40f : 0.18f;
     _stylePanel.layer.shadowOffset = CGSizeMake(0.0f, 6.0f);
     _stylePanel.layer.shadowRadius = 14.0f;
     _stylePanel.hidden = YES;
@@ -815,7 +818,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         sw.tag = (NSInteger)i;
         sw.layer.cornerRadius = 13.0f;
         sw.layer.borderWidth = 1.5f;
-        sw.layer.borderColor = [UIColor colorWithWhite:1.0f alpha:0.35f].CGColor;
+        sw.layer.borderColor = PDFColor(PDFColorChromeBorder).CGColor;
         [sw addTarget:self action:@selector(presetSwatchTapped:) forControlEvents:UIControlEventTouchUpInside];
         [_stylePanel addSubview:sw];
         [_swatchButtons addObject:sw];
@@ -825,7 +828,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     UILabel *hueLabel = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 48.0f, 90.0f, 16.0f)];
     hueLabel.text = @"Custom Hue";
     hueLabel.font = [UIFont systemFontOfSize:11.5f];
-    hueLabel.textColor = [UIColor colorWithWhite:0.75f alpha:1.0f];
+    hueLabel.textColor = PDFColor(PDFColorChromeContentSecondary);
     [_stylePanel addSubview:hueLabel];
 
     _hueSlider = [[UISlider alloc] initWithFrame:CGRectMake(14.0f, 65.0f, 280.0f, 24.0f)];
@@ -840,13 +843,13 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _widthTitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(14.0f, 94.0f, 160.0f, 16.0f)];
     _widthTitleLabel.text = @"Thickness";
     _widthTitleLabel.font = [UIFont systemFontOfSize:11.5f];
-    _widthTitleLabel.textColor = [UIColor colorWithWhite:0.75f alpha:1.0f];
+    _widthTitleLabel.textColor = PDFColor(PDFColorChromeContentSecondary);
     [_stylePanel addSubview:_widthTitleLabel];
 
     _widthSlider = [[UISlider alloc] initWithFrame:CGRectMake(14.0f, 112.0f, 182.0f, 26.0f)];
     _widthSlider.minimumValue = 0.0f;
     _widthSlider.maximumValue = 1.0f;
-    _widthSlider.minimumTrackTintColor = [UIColor colorWithRed:0.28f green:0.64f blue:1.0f alpha:1.0f];
+    _widthSlider.minimumTrackTintColor = PDFColor(PDFColorAccent);
     [_widthSlider addTarget:self action:@selector(widthSliderChanged:) forControlEvents:UIControlEventValueChanged];
     [_stylePanel addSubview:_widthSlider];
 
@@ -858,12 +861,12 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     snapLabel.text = @"Hold to Snap Straight Line\n(Pause finger 0.4s at end of stroke)";
     snapLabel.numberOfLines = 2;
     snapLabel.font = [UIFont systemFontOfSize:11.5f];
-    snapLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+    snapLabel.textColor = PDFColor(PDFColorChromeContentSecondary);
     [_stylePanel addSubview:snapLabel];
 
     _snapSwitch = [[UISwitch alloc] initWithFrame:CGRectZero];
     _snapSwitch.on = _snapLines;
-    _snapSwitch.onTintColor = [UIColor colorWithRed:0.24f green:0.62f blue:1.0f alpha:1.0f];
+    _snapSwitch.onTintColor = PDFColor(PDFColorAccent);
     [_snapSwitch addTarget:self action:@selector(snapSwitchChanged:) forControlEvents:UIControlEventValueChanged];
     CGRect sf = _snapSwitch.frame;
     sf.origin = CGPointMake(294.0f - sf.size.width, 159.0f);
@@ -875,8 +878,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _presetsBtn.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [_presetsBtn setTitle:@"Presets…" forState:UIControlStateNormal];
     _presetsBtn.titleLabel.font = PDFFont(PDFTypeControl);
-    _presetsBtn.tintColor = [UIColor whiteColor];
-    _presetsBtn.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.12f];
+    _presetsBtn.tintColor = PDFColor(PDFColorChromeContent);
+    _presetsBtn.backgroundColor = PDFColor(PDFColorChromeFill);
     _presetsBtn.layer.cornerRadius = 8.0f;
     _presetsBtn.accessibilityLabel = @"Pen and marker presets";
     _presetsBtn.accessibilityHint = @"Applies, saves or deletes a named pen or marker style.";
@@ -895,7 +898,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
     _searchBar = [[UISearchBar alloc] initWithFrame:CGRectMake(4.0f, 4.0f, 250.0f, 36.0f)];
     _searchBar.searchBarStyle = UISearchBarStyleMinimal;
-    _searchBar.barStyle = UIBarStyleBlack;
+    _searchBar.barStyle = PDFAppThemeIsDark() ? UIBarStyleBlack : UIBarStyleDefault;
+    _searchBar.keyboardAppearance = PDFAppThemeIsDark() ? UIKeyboardAppearanceDark : UIKeyboardAppearanceDefault;
+    _searchBar.tintColor = PDFColor(PDFColorAccent);
     _searchBar.placeholder = @"Find text in PDF…";
     _searchBar.delegate = self;
     [_searchContainer addSubview:_searchBar];
@@ -914,7 +919,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
     _searchPrevBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [_searchPrevBtn setTitle:@"◀" forState:UIControlStateNormal];
-    [_searchPrevBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_searchPrevBtn setTitleColor:PDFColor(PDFColorChromeContent) forState:UIControlStateNormal];
     _searchPrevBtn.accessibilityLabel = @"Previous match";
     _searchPrevBtn.frame = CGRectMake(354.0f, 4.0f, 34.0f, 36.0f);
     [_searchPrevBtn addTarget:self action:@selector(searchPrevTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -922,7 +927,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
     _searchNextBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     [_searchNextBtn setTitle:@"▶" forState:UIControlStateNormal];
-    [_searchNextBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [_searchNextBtn setTitleColor:PDFColor(PDFColorChromeContent) forState:UIControlStateNormal];
     _searchNextBtn.accessibilityLabel = @"Next match";
     _searchNextBtn.frame = CGRectMake(388.0f, 4.0f, 34.0f, 36.0f);
     [_searchNextBtn addTarget:self action:@selector(searchNextTapped) forControlEvents:UIControlEventTouchUpInside];
@@ -958,7 +963,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     _searchResultsTable.delegate = self;
     _searchResultsTable.backgroundColor = [UIColor clearColor];
     _searchResultsTable.separatorColor = PDFColor(PDFColorChromeBorder);
-    _searchResultsTable.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    _searchResultsTable.indicatorStyle = PDFAppThemeIsDark() ? UIScrollViewIndicatorStyleWhite : UIScrollViewIndicatorStyleBlack;
     _searchResultsTable.rowHeight = kSearchResultRowHeight;
     _searchResultsTable.tableFooterView = [[UIView alloc] initWithFrame:CGRectZero];
     [_searchResultsPanel addSubview:_searchResultsTable];
@@ -966,47 +971,51 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
 
 #pragma mark - Responsive Layout & Rotation Preservation
 
-- (PDFDockMetrics)layoutDockItemsForWidth:(CGFloat)availableWidth {
+- (PDFRailMetrics)layoutRailItemsForHeight:(CGFloat)availableHeight {
     NSUInteger separators = 0;
     for (UIView *v in _dockItems) if (![v isKindOfClass:[UIButton class]]) separators++;
-    PDFDockMetrics m = PDFDockMetricsForWidth(availableWidth, _dockItems.count - separators, separators);
-    CGFloat y = floorf((float)((m.dockHeight - m.buttonHeight) * 0.5f));
-    CGFloat x = m.inset;
+    PDFRailMetrics m = PDFRailMetricsForHeight(availableHeight, _dockItems.count - separators, separators);
+    CGFloat buttonW = m.railWidth - 6.0f;
+    CGFloat x = floorf((float)((m.railWidth - buttonW) * 0.5f));
+    CGFloat y = m.inset;
     for (UIView *v in _dockItems) {
         if ([v isKindOfClass:[UIButton class]]) {
-            v.frame = CGRectMake(x, y, m.buttonWidth, m.buttonHeight);
-            x += m.buttonWidth;
+            v.frame = CGRectMake(x, y, buttonW, m.buttonLength);
+            y += m.buttonLength;
         } else {
-            v.frame = CGRectMake(x + 3.0f, floorf((float)((m.dockHeight - 28.0f) * 0.5f)), 1.0f, 28.0f);
-            x += m.separatorSlot;
+            v.frame = CGRectMake(floorf((float)((m.railWidth - 28.0f) * 0.5f)), y + 3.0f, 28.0f, 1.0f);
+            y += m.separatorSlot;
         }
     }
-    _dockScroll.contentSize = CGSizeMake(m.contentWidth, m.dockHeight);
+    _dockScroll.contentSize = CGSizeMake(m.railWidth, m.contentLength);
     return m;
 }
 
 - (void)layoutHUDChrome {
     CGSize boundsSz = self.view.bounds.size;
-    CGFloat maxDockW = MAX(260.0f, boundsSz.width - 20.0f);
-    PDFDockMetrics dock = [self layoutDockItemsForWidth:maxDockW];
-    CGFloat dockW = MIN(dock.contentWidth, maxDockW);
-    _dockContainer.frame = CGRectMake(floorf((float)((boundsSz.width - dockW) * 0.5f)), kDockTop, dockW, dock.dockHeight);
+    // The rail is centered on the left edge and scrolls when the screen is too short for every tool.
+    CGFloat maxRailH = MAX(200.0f, boundsSz.height - kRailEdge * 2.0f);
+    PDFRailMetrics rail = [self layoutRailItemsForHeight:maxRailH];
+    CGFloat railH = MIN(rail.contentLength, maxRailH);
+    CGFloat railY = MAX(kRailEdge, floorf((float)((boundsSz.height - railH) * 0.5f)));
+    _dockContainer.frame = CGRectMake(kRailLeft, railY, rail.railWidth, railH);
     _dockContainer.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_dockContainer.bounds cornerRadius:PDFRadiusPanel].CGPath;
 
     _edgeTab.frame = CGRectMake(-6.0f, floorf((float)(boundsSz.height * 0.42f)), 44.0f, 72.0f);
 
-    // Style panel aligned near _colorBtn
+    // Style panel opens beside the rail, level with the Style button.
+    CGFloat railRight = CGRectGetMaxX(_dockContainer.frame) + 8.0f;
     CGRect colorInView = [_dockScroll convertRect:_colorBtn.frame toView:self.view];
-    CGFloat panelW = MIN(308.0f, boundsSz.width - 20.0f);
-    CGFloat panelX = colorInView.origin.x + colorInView.size.width * 0.5f - panelW * 0.5f;
-    panelX = MAX(10.0f, MIN(boundsSz.width - panelW - 10.0f, panelX));
-    _stylePanel.frame = CGRectMake(floorf((float)panelX), CGRectGetMaxY(_dockContainer.frame) + 8.0f, panelW, kStylePanelHeight);
+    CGFloat panelW = MIN(308.0f, boundsSz.width - railRight - 10.0f);
+    CGFloat panelY = CGRectGetMidY(colorInView) - kStylePanelHeight * 0.5f;
+    panelY = MAX(kChromeTop, MIN(boundsSz.height - kStylePanelHeight - 10.0f, panelY));
+    _stylePanel.frame = CGRectMake(railRight, floorf((float)panelY), panelW, kStylePanelHeight);
     _stylePanel.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_stylePanel.bounds cornerRadius:PDFRadiusPanel].CGPath;
 
     // Search bar container
-    CGFloat searchW = MIN(490.0f, boundsSz.width - 20.0f);
-    CGFloat searchX = floorf((float)((boundsSz.width - searchW) * 0.5f));
-    _searchContainer.frame = CGRectMake(searchX, CGRectGetMaxY(_dockContainer.frame) + 8.0f, searchW, 44.0f);
+    CGFloat searchW = MIN(490.0f, boundsSz.width - railRight - 10.0f);
+    CGFloat searchX = MAX(railRight, floorf((float)((boundsSz.width - searchW) * 0.5f)));
+    _searchContainer.frame = CGRectMake(searchX, kChromeTop, searchW, 44.0f);
     CGFloat controlsW = 226.0f;
     _searchBar.frame = CGRectMake(4.0f, 4.0f, MAX(110.0f, searchW - controlsW - 8.0f), 36.0f);
     _searchPrevBtn.frame = CGRectMake(searchW - 136.0f, 0.0f, PDFMinTouchTarget, 44.0f);
@@ -1353,7 +1362,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     if (!_pageFrames.count) return;
     CGFloat scale = _scrollView.zoomScale;
     CGFloat x = MAX(0, (size.width - _scrollView.contentSize.width) * 0.5f);
-    CGFloat top = PDFPageEdgePadding([_pageFrames.firstObject CGRectValue].size.height, scale, size.height, 80);
+    CGFloat top = PDFPageEdgePadding([_pageFrames.firstObject CGRectValue].size.height, scale, size.height, kChromeTop);
     CGFloat bottom = PDFPageEdgePadding([_pageFrames.lastObject CGRectValue].size.height, scale, size.height, 62);
     _scrollView.contentInset = UIEdgeInsetsMake(top, x, bottom, x);
 }
@@ -1370,7 +1379,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         [self updatePageInsetsForSize:_scrollView.bounds.size];
     }
     CGRect pf = [_pageFrames[(NSUInteger)pageIndex] CGRectValue];
-    CGFloat topMargin = _dockHidden ? 18.0f : kDockTop + CGRectGetHeight(_dockContainer.frame) + PDFSpace1;
+    CGFloat topMargin = kChromeTop;
     CGFloat targetY = PDFPageJumpOffset(pf.origin.y, pf.size.height, _scrollView.bounds.size.height,
                                         [self documentBounds], topMargin);
     [_scrollView setContentOffset:CGPointMake(0.0f, targetY) animated:animated];
@@ -1511,7 +1520,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         UIButton *b = toolButtons[i];
         BOOL active = ([toolValues[i] integerValue] == _tool);
         b.backgroundColor = active ? PDFColor(PDFColorAccent) : [UIColor clearColor];
-        [self setDockButton:b contentColor:active ? [UIColor whiteColor] : PDFColor(PDFColorChromeContent)];
+        [self setDockButton:b contentColor:PDFColor(active ? PDFColorOnAccent : PDFColorChromeContent)];
         b.accessibilityTraits = UIAccessibilityTraitButton | (active ? UIAccessibilityTraitSelected : 0);
     }
 
@@ -1545,7 +1554,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         [activeColor getRed:&r2 green:&g2 blue:&b2 alpha:NULL];
         BOOL match = (fabs(r1 - r2) < 0.03 && fabs(g1 - g2) < 0.03 && fabs(b1 - b2) < 0.03);
         sw.layer.borderWidth = match ? 3.0f : 1.2f;
-        sw.layer.borderColor = match ? [UIColor whiteColor].CGColor : [UIColor colorWithWhite:1.0f alpha:0.32f].CGColor;
+        sw.layer.borderColor = PDFColor(match ? PDFColorChromeContent : PDFColorChromeBorder).CGColor;
     }
 
     for (PageView *pv in [_loadedPages allValues]) {
@@ -2221,7 +2230,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         cell.detailTextLabel.textColor = PDFColor(PDFColorChromeContentSecondary);
         cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         UIView *selected = [[UIView alloc] initWithFrame:CGRectZero];
-        selected.backgroundColor = PDFColor(PDFColorAccent);
+        selected.backgroundColor = PDFColor(PDFColorChromeFill);
         cell.selectedBackgroundView = selected;
     }
     PDFSearchMatch *m = _searchMatches[(NSUInteger)indexPath.row];
@@ -2233,7 +2242,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         initWithString:snippet attributes:@{ NSFontAttributeName: PDFFont(PDFTypeMeta) }];
     if (NSMaxRange(m.matchRange) <= snippet.length && m.matchRange.length > 0) {
         [text addAttributes:@{ NSFontAttributeName: [UIFont boldSystemFontOfSize:PDFFont(PDFTypeMeta).pointSize],
-                               NSForegroundColorAttributeName: [UIColor whiteColor] }
+                               NSForegroundColorAttributeName: PDFColor(PDFColorChromeContent) }
                       range:m.matchRange];
     }
     cell.detailTextLabel.attributedText = text;
