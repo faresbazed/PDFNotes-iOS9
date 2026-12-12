@@ -485,12 +485,29 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
     return (_imageView.image != nil);
 }
 
+- (CGFloat)pixelWidthForZoomScale:(CGFloat)zoomScale {
+    return MIN(2560.0f, floorf((float)(self.bounds.size.width * gMainScreenScale * zoomScale)));
+}
+
+- (BOOL)needsRenderAtZoomScale:(CGFloat)zoomScale {
+    if (CGRectIsEmpty(self.bounds) || self.bounds.size.width < 8.0f) return NO;
+    CGFloat desiredPW = [self pixelWidthForZoomScale:MAX(1.0f, MIN(zoomScale, 3.0f))];
+    if (_pdfRenderToken) return fabs((double)(desiredPW - _requestedPixelWidth)) > 110.0;
+    return !_imageView.image || fabs((double)(desiredPW - _renderedPixelWidth)) > 110.0;
+}
+
+- (void)cancelQueuedRender {
+    if (!_pdfRenderToken || _pdfRenderToken.isStarted) return;
+    [_pdfRenderToken cancel];
+    _pdfRenderToken = nil;
+}
+
 - (void)renderContentWithZoomScale:(CGFloat)zoomScale {
     CGFloat clampedZoom = MAX(1.0f, MIN(zoomScale, 3.0f));
     _desiredZoomScale = clampedZoom;
     if (CGRectIsEmpty(self.bounds) || self.bounds.size.width < 8.0f) return;
 
-    CGFloat desiredPW = MIN(2560.0f, floorf((float)(self.bounds.size.width * gMainScreenScale * clampedZoom)));
+    CGFloat desiredPW = [self pixelWidthForZoomScale:clampedZoom];
     CGRect curTrim = [self safeTrim];
     PDFReadingTheme curTheme = _theme;
 
@@ -517,6 +534,7 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
         __weak typeof(self) weakSelf = self;
         dispatch_async([PDFDoc renderQueue], ^{
             if (token.isCancelled) return;
+            token.started = YES;
             UIImage *img = [doc renderPage:idx region:curTrim pixelWidth:desiredPW theme:curTheme];
             if (token.isCancelled) return;
 
@@ -525,7 +543,7 @@ static UIImage *PDFRenderInkBitmap(CGSize size,
                 if (!sSelf || sSelf->_pdfRenderToken != token || token.isCancelled) return;
                 sSelf->_pdfRenderToken = nil;
                 CGFloat latestZoom = sSelf->_desiredZoomScale;
-                CGFloat latestPW = MIN(2560.0f, floorf((float)(sSelf.bounds.size.width * gMainScreenScale * latestZoom)));
+                CGFloat latestPW = [sSelf pixelWidthForZoomScale:latestZoom];
                 if (sSelf->_theme != curTheme ||
                     !CGRectEqualToRect([sSelf safeTrim], curTrim) ||
                     fabs((double)(latestPW - desiredPW)) > 110.0) {

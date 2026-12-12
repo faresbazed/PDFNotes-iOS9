@@ -40,6 +40,10 @@ typedef NS_ENUM(NSInteger, ReaderTool) {
                       theme:(PDFReadingTheme)theme;
 
 - (BOOL)hasLoadedBitmap;
+// YES when the page bitmap is missing or too coarse for this zoom and nothing suitable is queued.
+- (BOOL)needsRenderAtZoomScale:(CGFloat)zoomScale;
+// Drops a page render that has not started, so a visible page is not kept waiting behind it.
+- (void)cancelQueuedRender;
 - (void)reloadAnnotationsFromStore;
 - (void)renderContentWithZoomScale:(CGFloat)zoomScale;
 - (void)releaseContent;

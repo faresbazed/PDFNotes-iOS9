@@ -461,6 +461,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
             }
         }
     }
+    PDFDoc *doc = _doc;
+    dispatch_async([PDFDoc renderQueue], ^{ [doc purgeDocumentCaches]; });
 }
 
 - (void)updateCanvasBackground {
@@ -1259,7 +1261,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         if (CGRectGetMinY(pf) > CGRectGetMaxY(window)) break;
         if (CGRectIntersectsRect(pf, window) && !CGRectIntersectsRect(pf, excluded)) {
             PageView *pv = [self ensurePageViewLoadedAtIndex:(NSInteger)i];
-            if (forceRender || ![pv hasLoadedBitmap]) {
+            // Mid-pinch the scale changes every frame; resolution catches up when the pinch ends.
+            if (forceRender || ![pv hasLoadedBitmap] || (!_scrollView.zooming && [pv needsRenderAtZoomScale:zoom])) {
                 [pv renderContentWithZoomScale:zoom];
             }
         }
@@ -1272,7 +1275,18 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     CGRect vis = [self currentViewportInContentCoords];
     CGFloat vh = MAX(vis.size.height, 300.0f);
     CGRect keepWindow = CGRectInset(vis, 0.0f, -vh * 1.25f);
-    // A complex offscreen PDF can occupy the serial render queue for seconds.
+    // A complex offscreen PDF can occupy the serial render queue for seconds, so
+    // prefetches that have not started yield to a visible page that needs drawing.
+    CGFloat zoom = _scrollView.zoomScale;
+    for (NSNumber *key in _loadedPages) {
+        PageView *pv = _loadedPages[key];
+        if (!CGRectIntersectsRect(pv.frame, vis)) continue;
+        if ([pv hasLoadedBitmap] && (_scrollView.zooming || ![pv needsRenderAtZoomScale:zoom])) continue;
+        for (PageView *other in [_loadedPages allValues]) {
+            if (!CGRectIntersectsRect(other.frame, vis)) [other cancelQueuedRender];
+        }
+        break;
+    }
     [self renderPagesInRect:vis excludingRect:CGRectNull forceRender:forceRender];
     if (!_scrollView.dragging && !_scrollView.decelerating && !_scrollView.zooming) {
         CGRect prefetch = CGRectInset(vis, 0.0f, -vh * 0.65f);

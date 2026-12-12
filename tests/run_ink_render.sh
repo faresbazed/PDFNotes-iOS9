@@ -7,7 +7,7 @@ trap 'rm -rf "$out"' EXIT
 mkdir "$out/objc"
 touch "$out/objc/blocks_runtime.h"
 awk '/^static const .* kInkBatch/{print}
-     /^- \(void\)(renderContentWithZoomScale:|removePendingInkLayers:|invalidateInkBitmap |scheduleInkRender |releaseContent |batchFinishedInk |inkBatchTimerFired:)/{p=1}
+     /^- \((void|CGFloat)\)(pixelWidthForZoomScale:|renderContentWithZoomScale:|removePendingInkLayers:|invalidateInkBitmap |scheduleInkRender |releaseContent |batchFinishedInk |inkBatchTimerFired:)/{p=1}
      p {print} /^}/{p=0}' src/PageView.m |
   sed 's/__weak typeof/typeof/g; s/_pendingInkLayers\[i\]/[_pendingInkLayers objectAtIndex:i]/g' > "$out/scheduler.inc"
 clang $(gnustep-config --objc-flags) -fblocks -I"$(gcc -print-file-name=include)" -I"$out" \

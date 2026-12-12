@@ -20,6 +20,7 @@ static CGFloat gMainScreenScale = 2;
 @implementation PDFCancelToken
 - (BOOL)isCancelled { return _cancelled; }
 - (void)cancel { _cancelled = YES; }
+- (void)setStarted:(BOOL)started {}
 @end
 
 @interface Surface : NSObject { UIImage *_image; }

@@ -169,6 +169,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     NSMutableArray<NSValue *> *_pageSizesCache;
     NSArray<PDFOutlineItem *> *_cachedOutline;
     BOOL _trimsLoaded;
+    NSString *_password;
 }
 
 + (dispatch_queue_t)renderQueue {
@@ -258,10 +259,30 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     BOOL ok = CGPDFDocumentUnlockWithPassword(_pdf, utf8);
     [_pdfLock unlock];
     if (ok) {
+        _password = [password copy];
         _isLocked = NO;
         [self setupPagesAndCacheKey];
     }
     return ok;
+}
+
+- (void)purgeDocumentCaches {
+    if (!_pdf || _isLocked || _path.length == 0) return;
+    CGPDFDocumentRef fresh = CGPDFDocumentCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:_path]);
+    if (!fresh) return;
+    if (CGPDFDocumentIsEncrypted(fresh) && !CGPDFDocumentIsUnlocked(fresh)) {
+        CGPDFDocumentUnlockWithPassword(fresh, [_password UTF8String] ?: "");
+    }
+    // Keep the open document if the file was replaced or can no longer be read.
+    if (!CGPDFDocumentIsUnlocked(fresh) || (NSInteger)CGPDFDocumentGetNumberOfPages(fresh) != _pageCount) {
+        CGPDFDocumentRelease(fresh);
+        return;
+    }
+    [_pdfLock lock];
+    CGPDFDocumentRef old = _pdf;
+    _pdf = fresh;
+    [_pdfLock unlock];
+    CGPDFDocumentRelease(old);
 }
 
 - (void)dealloc {

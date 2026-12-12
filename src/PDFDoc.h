@@ -24,6 +24,7 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 
 @interface PDFCancelToken : NSObject
 @property (atomic, assign, getter=isCancelled) BOOL cancelled;
+@property (atomic, assign, getter=isStarted) BOOL started;
 - (void)cancel;
 @end
 
@@ -41,6 +42,9 @@ typedef NS_ENUM(NSInteger, PDFNotebookTemplate) {
 
 - (instancetype)initWithPath:(NSString *)path;
 - (BOOL)unlockWithPassword:(NSString *)password;
+
+// Reopens the file to drop CoreGraphics' per-document caches, which only grow while reading.
+- (void)purgeDocumentCaches;
 
 - (CGSize)pageSizeAtIndex:(NSInteger)index;
 - (void)preparePageSizesWithCancelToken:(PDFCancelToken *)token;
