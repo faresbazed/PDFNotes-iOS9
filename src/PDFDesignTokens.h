@@ -7,8 +7,18 @@
 
 typedef struct { CGFloat r, g, b, a; } PDFRGBA;
 
+// The app-wide look, chosen in the library sidebar. Separate from the reader's page tint (PDFReadingTheme).
+typedef NS_ENUM(NSInteger, PDFAppTheme) {
+    PDFAppThemePaper = 0,   // light
+    PDFAppThemeMidnight = 1, // dark
+    PDFAppThemeCount
+};
+
+PDFAppTheme PDFCurrentAppTheme(void);
+void PDFSetCurrentAppTheme(PDFAppTheme theme);
+
 typedef NS_ENUM(NSInteger, PDFColorRole) {
-    // Light chrome: library, page browser.
+    // Library, sidebar, page browser.
     PDFColorBackground,
     PDFColorSurface,
     PDFColorTextPrimary,
@@ -17,7 +27,9 @@ typedef NS_ENUM(NSInteger, PDFColorRole) {
     PDFColorAccentFill,
     PDFColorSeparator,
     PDFColorDanger,
-    // Dark chrome: reader dock, panels, page pill.
+    PDFColorOnAccent,        // text and icons on an accent-filled control
+    PDFColorCanvas,          // behind the pages in the reader
+    // Reader chrome: tool rail, panels, page pill.
     PDFColorChromeSurface,
     PDFColorChromePanel,
     PDFColorChromeBorder,
@@ -25,9 +37,12 @@ typedef NS_ENUM(NSInteger, PDFColorRole) {
     PDFColorChromeContentSecondary,
     PDFColorChromeBookmark,
     PDFColorChromeScrim,
+    PDFColorChromeFill,      // quiet button fill on a panel
     PDFColorRoleCount
 };
 
+PDFRGBA PDFColorTokenForTheme(PDFColorRole role, PDFAppTheme theme);
+// The color in the current theme.
 PDFRGBA PDFColorToken(PDFColorRole role);
 PDFRGBA PDFCompositeOver(PDFRGBA top, PDFRGBA opaqueBottom);
 // WCAG 2 contrast ratio between two opaque colors.
@@ -56,14 +71,24 @@ extern const CGFloat PDFRadiusPanel;
 extern const CGFloat PDFMinTouchTarget;
 
 typedef struct {
-    CGFloat buttonWidth;
-    CGFloat buttonHeight;
+    CGFloat buttonLength;   // along the rail
     CGFloat separatorSlot;
     CGFloat inset;
-    CGFloat contentWidth;
-    CGFloat dockHeight;
-} PDFDockMetrics;
+    CGFloat contentLength;
+    CGFloat railWidth;
+} PDFRailMetrics;
 
-// Buttons grow to fill the width up to a cap and never drop below the minimum touch target;
-// when they cannot all fit, contentWidth exceeds availableWidth and the dock scrolls.
-PDFDockMetrics PDFDockMetricsForWidth(CGFloat availableWidth, NSUInteger buttons, NSUInteger separators);
+// The reader's tools run down the left edge. Buttons grow to fill the height up to a cap and never
+// drop below the minimum touch target; when they cannot all fit, contentLength exceeds
+// availableHeight and the rail scrolls.
+PDFRailMetrics PDFRailMetricsForHeight(CGFloat availableHeight, NSUInteger buttons, NSUInteger separators);
+
+// Library grid: as many columns as fit at the minimum cell width, sharing the row evenly.
+typedef struct {
+    NSUInteger columns;
+    CGFloat cellWidth;
+    CGFloat coverHeight;
+} PDFGridMetrics;
+
+PDFGridMetrics PDFGridMetricsForWidth(CGFloat availableWidth);
+extern const CGFloat PDFSidebarWidth;

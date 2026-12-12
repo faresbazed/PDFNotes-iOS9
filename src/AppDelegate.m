@@ -3,17 +3,20 @@
 #import "LibraryViewController.h"
 #import "LibraryFiles.h"
 #import "Models.h"
+#import "PDFTheme.h"
+#import "RootViewController.h"
 
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     [AnnotationStore migrateLegacyAnnotationKeysIfNeeded];
+    PDFLoadAppTheme();
     self.updater = [[PDFAppUpdater alloc] init];
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.library = [[LibraryViewController alloc] init];
     self.nav = [[UINavigationController alloc] initWithRootViewController:self.library];
-    self.nav.navigationBar.tintColor = [UIColor colorWithRed:0.14f green:0.48f blue:0.96f alpha:1.0f];
-    self.window.rootViewController = self.nav;
+    self.window.tintColor = PDFColor(PDFColorAccent);
+    self.window.rootViewController = [[PDFRootViewController alloc] initWithNavigationController:self.nav library:self.library];
     [self.window makeKeyAndVisible];
 
     NSURL *launchURL = launchOptions[UIApplicationLaunchOptionsURLKey];
