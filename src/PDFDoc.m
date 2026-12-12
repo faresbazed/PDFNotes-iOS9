@@ -4,6 +4,7 @@
 #import "PDFToUnicode.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <math.h>
+#include <sys/stat.h>
 
 @implementation PDFOutlineItem
 @end
@@ -169,6 +170,9 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     NSMutableArray<NSValue *> *_pageSizesCache;
     NSArray<PDFOutlineItem *> *_cachedOutline;
     BOOL _trimsLoaded;
+    NSString *_password;
+    struct stat _openedFile;
+    BOOL _openedFileKnown;
 }
 
 + (dispatch_queue_t)renderQueue {
@@ -206,6 +210,7 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
         if (path.length > 0) {
             NSURL *url = [NSURL fileURLWithPath:path];
             _pdf = CGPDFDocumentCreateWithURL((__bridge CFURLRef)url);
+            _openedFileKnown = _pdf && stat([path fileSystemRepresentation], &_openedFile) == 0;
         }
 
         if (_pdf) {
@@ -258,10 +263,34 @@ static CGPDFOperatorTableRef PDFSharedOperatorTable(void) {
     BOOL ok = CGPDFDocumentUnlockWithPassword(_pdf, utf8);
     [_pdfLock unlock];
     if (ok) {
+        _password = [password copy];
         _isLocked = NO;
         [self setupPagesAndCacheKey];
     }
     return ok;
+}
+
+- (void)purgeDocumentCaches {
+    if (!_pdf || _isLocked || _path.length == 0 || !_openedFileKnown) return;
+    CGPDFDocumentRef fresh = CGPDFDocumentCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:_path]);
+    if (!fresh) return;
+    if (CGPDFDocumentIsEncrypted(fresh) && !CGPDFDocumentIsUnlocked(fresh)) {
+        CGPDFDocumentUnlockWithPassword(fresh, [_password UTF8String] ?: "");
+    }
+    // Keep the open document if the file was replaced or can no longer be read.
+    struct stat now;
+    BOOL sameFile = stat([_path fileSystemRepresentation], &now) == 0 &&
+                    now.st_dev == _openedFile.st_dev && now.st_ino == _openedFile.st_ino &&
+                    now.st_size == _openedFile.st_size && now.st_mtime == _openedFile.st_mtime;
+    if (!sameFile || !CGPDFDocumentIsUnlocked(fresh) || (NSInteger)CGPDFDocumentGetNumberOfPages(fresh) != _pageCount) {
+        CGPDFDocumentRelease(fresh);
+        return;
+    }
+    [_pdfLock lock];
+    CGPDFDocumentRef old = _pdf;
+    _pdf = fresh;
+    [_pdfLock unlock];
+    CGPDFDocumentRelease(old);
 }
 
 - (void)dealloc {

@@ -34,6 +34,12 @@ static int failures;
 }
 @end
 
+// The app's Foundation reads binary plists everywhere; GNUstep's dictionaryWithContentsOfFile: does not.
+static NSDictionary *ReadPlist(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    return data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL] : nil;
+}
+
 static void Check(BOOL ok, const char *name) {
     printf("%s %s\n", ok ? "PASS" : "FAIL", name);
     if (!ok) failures++;
@@ -130,7 +136,7 @@ static void TestConcurrentEdits(void) {
     deadline = [NSDate dateWithTimeIntervalSinceNow:3];
     while (![[NSFileManager defaultManager] fileExistsAtPath:path] && deadline.timeIntervalSinceNow > 0)
         [NSThread sleepForTimeInterval:0.005];
-    NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:path];
+    NSDictionary *saved = ReadPlist(path);
     Check([saved[@"pages"][@"1"] count] == 1 && [saved[@"notes"][@"1"][0][@"x"] doubleValue] == 0.25 &&
           [saved[@"bookmarks"] isEqual:@[@1]] && [saved[@"lastPage"] integerValue] == 1,
           "in-flight snapshot retains its own strokes, note position, bookmarks and page");
@@ -288,7 +294,7 @@ static void Benchmark(void) {
     printf("Main-thread autosave callback (300 strokes, 30,000 points): %.2f ms\n",
            ([NSDate timeIntervalSinceReferenceDate] - start) * 1000);
     BOOL ok = [store flushSynchronously];
-    NSDictionary *root = [NSDictionary dictionaryWithContentsOfFile:[TempStore annotationFilePathForPDFPath:pdf]];
+    NSDictionary *root = ReadPlist([TempStore annotationFilePathForPDFPath:pdf]);
     Check(ok && [root[@"pages"] count] == 10 && [root[@"pages"][@"9"][29][@"pts"] count] == 100,
           "explicit flush drains the outstanding write before returning");
 }

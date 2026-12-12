@@ -48,12 +48,14 @@ static void checkNoteExportLayout(void) {
 #define CGRectNull NSZeroRect
 #define UIControlStateNormal 0
 
-@interface PageView : NSObject { @public NSRect frame; }
+@interface PageView : NSObject { @public NSRect frame; int cancels; }
 - (NSRect)frame;
 @end
 @implementation PageView
 - (NSRect)frame { return frame; }
 - (BOOL)hasLoadedBitmap { return NO; }
+- (BOOL)needsRenderAtZoomScale:(CGFloat)zoom { return YES; }
+- (void)cancelQueuedRender { cancels++; }
 - (void)renderContentWithZoomScale:(CGFloat)zoom {}
 - (void)releaseContent {}
 - (void)removeFromSuperview {}
@@ -127,6 +129,11 @@ int main(void) {
         ReaderHarness *r = [ReaderHarness new];
         [r updateVisiblePagesForceRender:NO];
         assert(([r->requests isEqual:@[@2, @3, @1, @4]])); // Visible before either neighbor.
+        [r updateVisiblePagesForceRender:NO];
+        // Queued neighbors yield to visible pages that still need drawing.
+        assert(((PageView *)[r->_loadedPages objectForKey:@1])->cancels == 1 &&
+               ((PageView *)[r->_loadedPages objectForKey:@4])->cancels == 1 &&
+               ((PageView *)[r->_loadedPages objectForKey:@2])->cancels == 0);
         for (int motion = 0; motion < 3; motion++) {
             r->_scrollView.dragging = motion == 0;
             r->_scrollView.decelerating = motion == 1;

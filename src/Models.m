@@ -465,7 +465,7 @@ static void PDFExtractRGB(UIColor *color, CGFloat *outR, CGFloat *outG, CGFloat 
 
     NSError *err = nil;
     NSData *plistData = [NSPropertyListSerialization dataWithPropertyList:root
-                                                                   format:NSPropertyListXMLFormat_v1_0
+                                                                   format:NSPropertyListBinaryFormat_v1_0
                                                                   options:0
                                                                     error:&err];
     if (plistData &&
@@ -1007,8 +1007,10 @@ NSTimeInterval PDFAnnotationSaveRetryDelay(NSUInteger failures) {
     _lastPageIndex = lastPageIndex;
     NSString *defKey = [NSString stringWithFormat:@"lastPage.%@", _annotationKey];
     [[NSUserDefaults standardUserDefaults] setInteger:lastPageIndex forKey:defKey];
+    // Preferences already hold the page. Rewriting all ink on every page turn is
+    // wasted work, so the sidecar picks it up with the next edit or lifecycle flush.
     if (_strokesByPage.count || _notesByPage.count || _bookmarks.count) {
-        [self markDirty];
+        _dirty = YES;
     }
 }
 
