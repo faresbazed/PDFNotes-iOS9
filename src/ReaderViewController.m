@@ -1163,7 +1163,9 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     if (count <= 0 || containerSize.width < 20.0f) return;
 
     CGFloat sidePad = (containerSize.width >= 600.0f) ? 18.0f : 8.0f;
-    CGFloat pageW = MAX(60.0f, containerSize.width - sidePad * 2.0f);
+    // On iPad the page starts right of the tool rail so ink near its left edge is never under the rail.
+    CGFloat leftPad = (containerSize.width >= 600.0f) ? kRailLeft + PDFRailMetricsForHeight(0.0f, 0, 0).railWidth + PDFSpace1 : sidePad;
+    CGFloat pageW = MAX(60.0f, containerSize.width - leftPad - sidePad);
     CGFloat y = 0.0f;
     CGFloat gap = 14.0f;
 
@@ -1174,7 +1176,7 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         CGFloat effH = MAX(1.0f, fullSz.height * trim.size.height);
         CGFloat pageH = MAX(40.0f, floorf((float)((effH / effW) * pageW)));
 
-        CGRect frame = CGRectMake(sidePad, y, pageW, pageH);
+        CGRect frame = CGRectMake(leftPad, y, pageW, pageH);
         [_pageFrames addObject:[NSValue valueWithCGRect:frame]];
 
         PageView *loaded = _loadedPages[@(i)];
