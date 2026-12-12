@@ -1006,15 +1006,17 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
     // Style panel opens beside the rail, level with the Style button.
     CGFloat railRight = CGRectGetMaxX(_dockContainer.frame) + 8.0f;
     CGRect colorInView = [_dockScroll convertRect:_colorBtn.frame toView:self.view];
-    CGFloat panelW = MIN(308.0f, boundsSz.width - railRight - 10.0f);
+    // A phone has no room beside the rail, so the panel and the search bar lie over it at full width.
+    CGFloat chromeLeft = (boundsSz.width - railRight - 10.0f >= 308.0f) ? railRight : 10.0f;
+    CGFloat panelW = MIN(308.0f, boundsSz.width - chromeLeft - 10.0f);
     CGFloat panelY = CGRectGetMidY(colorInView) - kStylePanelHeight * 0.5f;
     panelY = MAX(kChromeTop, MIN(boundsSz.height - kStylePanelHeight - 10.0f, panelY));
-    _stylePanel.frame = CGRectMake(railRight, floorf((float)panelY), panelW, kStylePanelHeight);
+    _stylePanel.frame = CGRectMake(chromeLeft, floorf((float)panelY), panelW, kStylePanelHeight);
     _stylePanel.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_stylePanel.bounds cornerRadius:PDFRadiusPanel].CGPath;
 
     // Search bar container
-    CGFloat searchW = MIN(490.0f, boundsSz.width - railRight - 10.0f);
-    CGFloat searchX = MAX(railRight, floorf((float)((boundsSz.width - searchW) * 0.5f)));
+    CGFloat searchW = MIN(490.0f, boundsSz.width - chromeLeft - 10.0f);
+    CGFloat searchX = MAX(chromeLeft, floorf((float)((boundsSz.width - searchW) * 0.5f)));
     _searchContainer.frame = CGRectMake(searchX, kChromeTop, searchW, 44.0f);
     CGFloat controlsW = 226.0f;
     _searchBar.frame = CGRectMake(4.0f, 4.0f, MAX(110.0f, searchW - controlsW - 8.0f), 36.0f);
