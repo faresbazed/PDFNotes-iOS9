@@ -1381,7 +1381,8 @@ static UIImage *PDFRainbowTrackImage(CGSize size) {
         [self updatePageInsetsForSize:_scrollView.bounds.size];
     }
     CGRect pf = [_pageFrames[(NSUInteger)pageIndex] CGRectValue];
-    CGFloat topMargin = kChromeTop;
+    // A page opened from search starts below the search bar so its match banner stays visible.
+    CGFloat topMargin = _searchContainer.hidden ? kChromeTop : CGRectGetMaxY(_searchContainer.frame) + PDFSpace1;
     CGFloat targetY = PDFPageJumpOffset(pf.origin.y, pf.size.height, _scrollView.bounds.size.height,
                                         [self documentBounds], topMargin);
     [_scrollView setContentOffset:CGPointMake(0.0f, targetY) animated:animated];
